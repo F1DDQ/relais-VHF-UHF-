@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Relais Radioamateurs — France (VHF / UHF) | F1DDQ 2027</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: rgba(15, 23, 42, 0.92);
+    --panel-border: rgba(148, 163, 184, 0.25);
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --vhf: #dc2626;
+    --uhf: #2563eb;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { width: 100%; height: 100%; overflow: hidden; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #e5e7eb; color: var(--text); }
+
+  .map-viewport {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    touch-action: none;
+    -ms-touch-action: none;
+    cursor: grab;
+    background: #eef2f6;
+  }
+  .map-viewport.dragging { cursor: grabbing; }
+
+  #tile-layer, #overlay-svg, #marker-layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .tile {
+    position: absolute;
+    width: 256px;
+    height: 256px;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+
+  /* Top toolbar */
+  .topbar {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    z-index: 30;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .topbar > * { pointer-events: auto; }
+  .pill {
+    background: var(--panel);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 6px 10px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.28);
+  }
+  .brand-title { font-size: 13px; font-weight: 700; color: #fff; white-space: nowrap; }
+  .brand-sub { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+  .search-input {
+    background: rgba(30, 41, 59, 0.85);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    color: #fff;
+    font-size: 12px;
+    padding: 5px 9px;
+    width: 180px;
+    outline: none;
+  }
+  .search-input::placeholder { color: var(--muted); }
+
+  .btn {
+    background: rgba(30, 41, 59, 0.9);
+    border: 1px solid var(--panel-border);
+    color: #e2e8f0;
+    border-radius: 8px;
+    padding: 5px 9px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .btn:hover { background: rgba(51, 65, 85, 0.95); }
+  .btn.active { background: #0284c7; border-color: #38bdf8; color: #fff; }
+  .btn.vhf-active { background: #dc2626; border-color: #f87171; color: #fff; }
+  .btn.uhf-active { background: #2563eb; border-color: #60a5fa; color: #fff; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+
+  .select-wrap {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: #cbd5e1;
+  }
+  select {
+    background: rgba(30, 41, 59, 0.95);
+    color: #fff;
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    padding: 4px 8px;
+    font-size: 12px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  /* Zoom controls */
+  .zoom-controls {
+    position: fixed;
+    right: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 25;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    background: var(--panel);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    padding: 8px 6px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.28);
+  }
+  .zoom-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid var(--panel-border);
+    background: rgba(30,41,59,0.9);
+    color: #fff;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .zoom-btn:hover { background: rgba(51,65,85,1); }
+  .zoom-slider-wrap {
+    height: 110px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #zoom-slider {
+    width: 100px;
+    transform: rotate(-90deg);
+    cursor: pointer;
+    accent-color: #38bdf8;
+  }
+
+  /* Cartouche F1DDQ 2027 */
+  .f1ddq-cartouche {
+    position: fixed;
+    bottom: 14px;
+    left: 14px;
+    z-index: 25;
+    pointer-events: none;
+    background: rgba(15, 23, 42, 0.86);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: #e0f2fe;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.28);
+  }
+
+  /* Legend */
+  .legend {
+    position: fixed;
+    bottom: 48px;
+    left: 14px;
+    z-index: 24;
+    pointer-events: none;
+    background: rgba(15, 23, 42, 0.85);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 6px 10px;
+    font-size: 11px;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.25);
+  }
+  .legend-item { display: flex; align-items: center; gap: 5px; font-weight: 600; }
+
+  /* Attribution */
+  .attribution {
+    position: fixed;
+    bottom: 8px;
+    right: 10px;
+    z-index: 20;
+    pointer-events: none;
+    font-size: 10px;
+    color: #1e293b;
+    background: rgba(255,255,255,0.78);
+    padding: 2px 7px;
+    border-radius: 6px;
+  }
+
+  /* Markers */
+  .marker {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    transition: transform 0.12s;
+  }
+  .marker.labeled { transform: translate(-50%, -100%); }
+  .marker:hover { z-index: 60 !important; transform: translate(-50%, -105%) scale(1.12); }
+  .marker-label {
+    font-size: 9px;
+    font-weight: 800;
+    color: #0f172a;
+    background: rgba(255,255,255,0.92);
+    border: 1.5px solid currentColor;
+    border-radius: 5px;
+    padding: 1px 4px;
+    white-space: nowrap;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.22);
+    margin-bottom: 1px;
+  }
+  .marker-pin {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 2px solid #fff;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.4);
+  }
+  .marker.small .marker-pin { width: 9px; height: 9px; border-width: 1.5px; }
+
+  /* Popup card */
+  .popup {
+    position: fixed;
+    bottom: 54px;
+    right: 14px;
+    width: 315px;
+    max-width: calc(100vw - 28px);
+    z-index: 40;
+    background: rgba(15, 23, 42, 0.96);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    border-radius: 16px;
+    padding: 14px;
+    box-shadow: 0 16px 40px rgba(0,0,0,0.48);
+    display: none;
+  }
+  .popup.open { display: block; }
+  .popup-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
+  .popup-call { font-size: 17px; font-weight: 800; color: #fff; display: flex; align-items: center; gap: 8px; }
+  .band-badge { font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 6px; color: #fff; }
+  .popup-loc { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+  .popup-close {
+    background: rgba(255,255,255,0.08);
+    border: none;
+    color: #cbd5e1;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  .popup-freq-box {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .freq-card {
+    background: rgba(30,41,59,0.85);
+    border: 1px solid rgba(148,163,184,0.18);
+    border-radius: 10px;
+    padding: 7px 9px;
+  }
+  .freq-lbl { font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.04em; }
+  .freq-val { font-size: 14px; font-weight: 700; color: #38bdf8; margin-top: 2px; }
+  .popup-grid { font-size: 12px; display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+  .popup-row { display: flex; justify-content: space-between; border-bottom: 1px solid rgba(148,163,184,0.12); padding-bottom: 3px; }
+  .popup-row span:first-child { color: #94a3b8; }
+  .popup-row span:last-child { color: #f1f5f9; font-weight: 600; text-align: right; }
+  .popup-actions { display: flex; gap: 8px; }
+  .popup-actions .btn { flex: 1; justify-content: center; padding: 8px; }
+
+  /* List drawer */
+  .drawer {
+    position: fixed;
+    top: 72px;
+    left: 10px;
+    bottom: 86px;
+    width: 300px;
+    max-width: calc(100vw - 20px);
+    z-index: 35;
+    background: rgba(15, 23, 42, 0.95);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.42);
+  }
+  .drawer.open { display: flex; }
+  .drawer-head { padding: 10px 12px; border-bottom: 1px solid var(--panel-border); font-size: 13px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+  .drawer-list { overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+  .drawer-item {
+    padding: 8px 10px;
+    border-radius: 9px;
+    cursor: pointer;
+    background: rgba(30,41,59,0.5);
+    border: 1px solid transparent;
+  }
+  .drawer-item:hover { background: rgba(51,65,85,0.75); border-color: rgba(56,189,248,0.4); }
+  .drawer-item-top { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; }
+  .drawer-item-sub { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+
+  /* Locate button & user position marker */
+  .locate-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid var(--panel-border);
+    background: rgba(30,41,59,0.92);
+    color: #38bdf8;
+    font-size: 15px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 2px;
+    transition: background 0.15s, color 0.15s;
+  }
+  .locate-btn:hover { background: rgba(51,65,85,1); }
+  .locate-btn.active { background: #0284c7; color: #fff; border-color: #38bdf8; }
+  .user-marker {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 50;
+  }
+  .user-dot {
+    width: 14px;
+    height: 14px;
+    background: #0ea5e9;
+    border: 2.5px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.32), 0 2px 6px rgba(0,0,0,0.45);
+  }
+  .user-pulse {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 34px;
+    height: 34px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: rgba(14, 165, 233, 0.28);
+    animation: pulse-ring 1.8s ease-out infinite;
+  }
+  @keyframes pulse-ring {
+    0% { transform: translate(-50%, -50%) scale(0.4); opacity: 0.9; }
+    100% { transform: translate(-50%, -50%) scale(1.6); opacity: 0; }
+  }
+
+</style>
+</head>
+<body>
+<div class="map-viewport" id="viewport">
+  <div id="tile-layer"></div>
+  <svg id="overlay-svg"></svg>
+  <div id="marker-layer"></div>
+</div>
+
+<div class="topbar">
+  <div class="pill">
+    <div>
+      <div class="brand-title">Relais France — VHF / UHF</div>
+      <div class="brand-sub" id="count-label">394 relais • REF 29/11/2026</div>
+    </div>
+  </div>
+
+  <div class="pill">
+    <input type="text" class="search-input" id="search-input" placeholder="Indicatif, commune, dép., MHz…" />
+    <button class="btn vhf-active" id="btn-vhf"><span class="dot" style="background:#ef4444;border:1px solid #fff"></span>VHF (175)</button>
+    <button class="btn uhf-active" id="btn-uhf"><span class="dot" style="background:#3b82f6;border:1px solid #fff"></span>UHF (219)</button>
+    <button class="btn" id="btn-list">Liste</button>
+    <button class="btn" id="btn-all-zones">Zones relief</button>
+    <button class="btn" id="btn-reset">France</button>
+  </div>
+
+  <div class="pill select-wrap">
+    <label for="basemap-select">Fond :</label>
+    <select id="basemap-select">
+      <option value="opentopo" selected>OpenTopoMap</option>
+      <option value="osm">OpenStreetMap</option>
+      <option value="carto">CartoDB Positron</option>
+      <option value="plain">Fond uni clair</option>
+    </select>
+  </div>
+</div>
+
+<div class="zoom-controls">
+  <button class="zoom-btn" id="btn-zoom-in" title="Zoom avant">+</button>
+  <div class="zoom-slider-wrap">
+    <input type="range" id="zoom-slider" min="5" max="14" step="0.1" value="6" />
+  </div>
+  <button class="zoom-btn" id="btn-zoom-out" title="Zoom arrière">−</button>
+  <button class="locate-btn" id="btn-locate" title="Me géolocaliser">◎</button>
+</div>
+
+<div class="legend">
+  <div class="legend-item"><span class="dot" style="background:#dc2626"></span>VHF (144 MHz)</div>
+  <div class="legend-item"><span class="dot" style="background:#2563eb"></span>UHF (432 MHz)</div>
+</div>
+<div class="f1ddq-cartouche">F1DDQ 2027</div>
+<div class="attribution" id="attribution">© OpenTopoMap (CC-BY-SA) • © OpenStreetMap contributors</div>
+
+<div class="drawer" id="drawer">
+  <div class="drawer-head">
+    <span>Liste des relais (<span id="drawer-count">394</span>)</span>
+    <button class="popup-close" id="drawer-close">✕</button>
+  </div>
+  <div class="drawer-list" id="drawer-list"></div>
+</div>
+
+<div class="popup" id="popup">
+  <div class="popup-head">
+    <div>
+      <div class="popup-call"><span id="p-call">F1ZBV</span><span class="band-badge" id="p-badge">VHF</span></div>
+      <div class="popup-loc" id="p-loc">Commune — Dép.</div>
+    </div>
+    <button class="popup-close" id="p-close">✕</button>
+  </div>
+  <div class="popup-freq-box">
+    <div class="freq-card">
+      <div class="freq-lbl">TX Relais (Écoute)</div>
+      <div class="freq-val" id="p-tx">— MHz</div>
+    </div>
+    <div class="freq-card">
+      <div class="freq-lbl">RX Relais (Émission)</div>
+      <div class="freq-val" id="p-rx">— MHz</div>
+    </div>
+  </div>
+  <div class="popup-grid">
+    <div class="popup-row"><span>Statut</span><span id="p-status">Actif</span></div>
+    <div class="popup-row"><span>Décalage</span><span id="p-shift">—</span></div>
+    <div class="popup-row"><span>Mode</span><span id="p-mode">—</span></div>
+    <div class="popup-row"><span>CTCSS</span><span id="p-ctcss">—</span></div>
+    <div class="popup-row"><span>QTH Locator</span><span id="p-locator">—</span></div>
+    <div class="popup-row"><span>Altitude / Portée est.</span><span id="p-alt">—</span></div>
+    <div class="popup-row"><span>Puissance / Resp.</span><span id="p-pwr">—</span></div>
+  </div>
+  <div class="popup-actions">
+    <button class="btn" id="p-zone-btn">Zone de diffusion</button>
+    <button class="btn" id="p-center-btn">Centrer</button>
+  </div>
+</div>
+
+<script>
+const BAND_COLORS = {
+  VHF: "#dc2626",
+  UHF: "#2563eb"
+};
+
+const REPEATERS = [{"id": "VHF-F6ZJD-145.6375", "band": "VHF", "call": "F6ZJD", "name": "NURIEUX", "dept": "01", "lat": 46.171962, "lon": 5.494618, "tx": "145.6375", "rx": "145.0375", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN26RE91IG", "alt": 810, "range": 65, "status": "Actif", "power": "20 W", "antenna": "Colinéaire", "resp": "F1GTH"}, {"id": "VHF-F1ZFS-145.6750", "band": "VHF", "call": "F1ZFS", "name": "SAINT-GOBAIN", "dept": "02", "lat": 49.57717, "lon": 3.431076, "tx": "145.6750", "rx": "145.0750", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19RN18RM", "alt": 220, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1BAY"}, {"id": "VHF-F1ZGF-145.4750", "band": "VHF", "call": "F1ZGF", "name": "CUSSET", "dept": "03", "lat": 46.148351, "lon": 3.515451, "tx": "145.4750", "rx": "432.4000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN16SD15UO", "alt": 480, "range": 52, "status": "Actif", "power": "10 W", "antenna": "Colinéaire", "resp": "F1IBO"}, {"id": "VHF-F1ZUX-145.7125", "band": "VHF", "call": "F1ZUX", "name": "QUINSSAINES", "dept": "03", "lat": 46.330122, "lon": 2.505382, "tx": "145.7125", "rx": "145.1125", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "94.8 Hz", "loc": "JN16GH09PF", "alt": 405, "range": 52, "status": "Actif", "power": "30 W", "antenna": "Dipôles", "resp": "F4FAU"}, {"id": "VHF-F5ZRD-145.7000", "band": "VHF", "call": "F5ZRD", "name": "ECHASSIERES", "dept": "03", "lat": 46.174219, "lon": 2.956076, "tx": "145.7000", "rx": "145.1000", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN16LE41RT", "alt": 745, "range": 65, "status": "Actif", "power": "60 W", "antenna": "Colinéaire", "resp": "F4EFL"}, {"id": "VHF-F1ZVH-145.7000", "band": "VHF", "call": "F1ZVH", "name": "ST-ETIENNE-L.O", "dept": "04", "lat": 44.122483, "lon": 5.803299, "tx": "145.7000", "rx": "145.1000", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "103.5 Hz", "loc": "JN24VC69JJ", "alt": 1806, "range": 110, "status": "Actif", "power": "14 W", "antenna": "Dipôles", "resp": "F1CIJ"}, {"id": "VHF-F5ZAX-145.7500", "band": "VHF", "call": "F5ZAX", "name": "REVEST-LES-ROCHES", "dept": "06", "lat": 43.894878, "lon": 7.152604, "tx": "145.7500", "rx": "145.1500", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "88.5 Hz", "loc": "JN33NV84HS", "alt": 1534, "range": 92, "status": "Actif", "power": "20 W", "antenna": "Colinéaire", "resp": "F6FLC"}, {"id": "VHF-F5ZAY-145.6750", "band": "VHF", "call": "F5ZAY", "name": "PEILLE", "dept": "06", "lat": 43.770052, "lon": 7.419618, "tx": "145.6750", "rx": "145.0750", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "88.5 Hz", "loc": "JN33RS04IT", "alt": 1025, "range": 78, "status": "Actif", "power": "20 W", "antenna": "Yagi 4 elms", "resp": "F5SFU"}, {"id": "VHF-F5ZUC-145.2000", "band": "VHF", "call": "F5ZUC", "name": "ANTIBES", "dept": "06", "lat": 43.564323, "lon": 7.132812, "tx": "145.2000", "rx": "439.6000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN33NN55WK", "alt": 77, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6FLC"}, {"id": "VHF-F1ZBA-145.6250", "band": "VHF", "call": "F1ZBA", "name": "VALS-LES-BAINS", "dept": "07", "lat": 44.687934, "lon": 4.31441, "tx": "145.6250", "rx": "145.0250", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "123.0 Hz", "loc": "JN24DQ75RC", "alt": 985, "range": 78, "status": "Actif", "power": "12 W", "antenna": "3xDipôles", "resp": "F4IGC"}, {"id": "VHF-F5ZCJ-145.2000", "band": "VHF", "call": "F5ZCJ", "name": "ST-ROMAIN-DE-LERPS", "dept": "07", "lat": 44.964149, "lon": 4.800868, "tx": "145.2000", "rx": "433.1250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN24JX61CJ", "alt": 628, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5LUZ"}, {"id": "VHF-F5ZPI-145.7875", "band": "VHF", "call": "F5ZPI", "name": "PRAYOLS", "dept": "09", "lat": 42.920399, "lon": 1.588368, "tx": "145.7875", "rx": "145.1875", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "118.8 Hz", "loc": "JN02TW00OV", "alt": 1201, "range": 92, "status": "Actif", "power": "150 W", "antenna": "8 dipoles", "resp": "F6DEV"}, {"id": "VHF-F5ZWU-145.6500", "band": "VHF", "call": "F5ZWU", "name": "PRADES", "dept": "09", "lat": 42.755295, "lon": 1.862674, "tx": "145.6500", "rx": "145.0500", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN02WS31MG", "alt": 1620, "range": 92, "status": "Actif", "power": "40 W", "antenna": "Colinéaire", "resp": "F6GZM"}, {"id": "VHF-F1ZCV-145.6125", "band": "VHF", "call": "F1ZCV", "name": "MONTGUEUX", "dept": "10", "lat": 48.30842, "lon": 3.955382, "tx": "145.6125", "rx": "145.0125", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN18XH44PA", "alt": 268, "range": 44, "status": "Actif", "power": "4 W", "antenna": "—", "resp": "F4FYO"}, {"id": "VHF-F1ZHV-145.2250", "band": "VHF", "call": "F1ZHV", "name": "FONTIERS-CABARDES", "dept": "11", "lat": 43.363976, "lon": 2.256424, "tx": "145.2250", "rx": "432.5500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "74.4 Hz", "loc": "JN13DI07SI", "alt": 579, "range": 52, "status": "Actif", "power": "10 W", "antenna": "Colinéaire", "resp": "F4CEO"}, {"id": "VHF-F5ZVR-145.4750", "band": "VHF", "call": "F5ZVR", "name": "MOUX", "dept": "11", "lat": 43.147656, "lon": 2.627951, "tx": "145.4750", "rx": "432.5250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "77.0 Hz", "loc": "JN13HD55IK", "alt": 600, "range": 65, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F4CEO"}, {"id": "VHF-F6ZAV-145.2375", "band": "VHF", "call": "F6ZAV", "name": "CONQUES-SUR-ORBIEL", "dept": "11", "lat": 43.280295, "lon": 2.401563, "tx": "145.2375", "rx": "145.2375", "shift": "Simplex", "mode": "FM (analogique)", "ctcss": "88.5 Hz", "loc": "JN13EG87EG", "alt": 132, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4ELD"}, {"id": "VHF-F5ZZR-145.7125", "band": "VHF", "call": "F5ZZR", "name": "SALLES-CURAN", "dept": "12", "lat": 44.14974, "lon": 2.87934, "tx": "145.7125", "rx": "145.1125", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN14KD55MW", "alt": 1100, "range": 78, "status": "Actif", "power": "150 W", "antenna": "—", "resp": "F1PTO"}, {"id": "VHF-F1ZLC-145.3000", "band": "VHF", "call": "F1ZLC", "name": "ST CHAMAS", "dept": "13", "lat": 43.554601, "lon": 5.040104, "tx": "145.3000", "rx": "145.3000", "shift": "Simplex", "mode": "FM (analogique)", "ctcss": "71.9 Hz", "loc": "JN23MN43TC", "alt": 35, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4HJA"}, {"id": "VHF-F5ZMY-145.4250", "band": "VHF", "call": "F5ZMY", "name": "MIMET", "dept": "13", "lat": 43.407031, "lon": 5.512326, "tx": "145.4250", "rx": "432.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "71.9 Hz", "loc": "JN23SJ17LQ", "alt": 772, "range": 65, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F6HTG"}, {"id": "VHF-F5ZTH-145.7750", "band": "VHF", "call": "F5ZTH", "name": "GEMENOS", "dept": "13", "lat": 43.311892, "lon": 5.68941, "tx": "145.7750", "rx": "145.1750", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN23UH24RU", "alt": 1041, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6DHI"}, {"id": "VHF-F5ZBF-144.7250", "band": "VHF", "call": "F5ZBF", "name": "JURQUES", "dept": "14", "lat": 49.007205, "lon": -0.763715, "tx": "144.7250", "rx": "145.3250", "shift": "0,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN99OA81IR", "alt": 348, "range": 44, "status": "Actif", "power": "80 W", "antenna": "—", "resp": "F4HNP"}, {"id": "VHF-F5ZTB-145.6250", "band": "VHF", "call": "F5ZTB", "name": "BRIE", "dept": "16", "lat": 45.718316, "lon": 0.283507, "tx": "145.6250", "rx": "145.0250", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN05DR42AJ", "alt": 157, "range": 35, "status": "Actif", "power": "7 W", "antenna": "Colinéaire", "resp": "F6IHA"}, {"id": "VHF-F1ZMD-145.7500", "band": "VHF", "call": "F1ZMD", "name": "BERNEUIL", "dept": "17", "lat": 45.661198, "lon": -0.612326, "tx": "145.7500", "rx": "145.1500", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN95QP68MQ", "alt": 68, "range": 35, "status": "Actif", "power": "48 W", "antenna": "—", "resp": "F1MMR"}, {"id": "VHF-F1ZNA-145.4125", "band": "VHF", "call": "F1ZNA", "name": "SAINTE-LHEURINE", "dept": "17", "lat": 45.532726, "lon": -0.359201, "tx": "145.4125", "rx": "432.5250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "91.5 Hz", "loc": "IN95TM67VU", "alt": 113, "range": 35, "status": "Actif", "power": "100 W", "antenna": "Bi-bande", "resp": "F1MRO"}, {"id": "VHF-F5ZJG-145.3000", "band": "VHF", "call": "F5ZJG", "name": "COURPIGNAC", "dept": "17", "lat": 45.311719, "lon": -0.510243, "tx": "145.3000", "rx": "431.0000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN95RH84ST", "alt": 88, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5PON"}, {"id": "VHF-F5ZPJ-145.6000", "band": "VHF", "call": "F5ZPJ", "name": "LA ROCHELLE", "dept": "17", "lat": 46.160156, "lon": -1.180382, "tx": "145.6000", "rx": "145.0000", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN96JD88IK", "alt": 16, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F8FZC"}, {"id": "VHF-F5ZXA-144.9500", "band": "VHF", "call": "F5ZXA", "name": "SAINT-ROGATIEN", "dept": "17", "lat": 46.147309, "lon": -1.075868, "tx": "144.9500", "rx": "51.5200", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN96LD05VI", "alt": 22, "range": 35, "status": "Actif", "power": "20 W", "antenna": "X200", "resp": "F5FNH"}, {"id": "VHF-F5ZED-145.4625", "band": "VHF", "call": "F5ZED", "name": "BRIVE-LA-GAILLARDE", "dept": "19", "lat": 45.145747, "lon": 1.521354, "tx": "145.4625", "rx": "431.4000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN05SD24NX", "alt": 224, "range": 35, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F6CQU"}, {"id": "VHF-F5ZRZ-145.4125", "band": "VHF", "call": "F5ZRZ", "name": "BRIVE-LA-GAILLARDE", "dept": "19", "lat": 45.145747, "lon": 1.521354, "tx": "145.4125", "rx": "431.4000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN05SD24NX", "alt": 224, "range": 35, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F6CQU"}, {"id": "VHF-TK1ZAL-145.4125", "band": "VHF", "call": "TK1ZAL", "name": "RENNO", "dept": "20", "lat": 42.224045, "lon": 8.826215, "tx": "145.4125", "rx": "432.8125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN42JF93DS", "alt": 1230, "range": 92, "status": "Actif", "power": "—", "antenna": "—", "resp": "TK4NL"}, {"id": "VHF-TK1ZAM-145.4750", "band": "VHF", "call": "TK1ZAM", "name": "AJACCIO", "dept": "20", "lat": 41.920052, "lon": 8.794618, "tx": "145.4750", "rx": "432.4250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN41JW50IT", "alt": 12, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "TK4NL"}, {"id": "VHF-TK1ZAN-145.4125", "band": "VHF", "call": "TK1ZAN", "name": "COTI-CHIAVARI", "dept": "20", "lat": 41.76901, "lon": 8.772396, "tx": "145.4125", "rx": "432.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN41JS24QN", "alt": 625, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "TK4NL"}, {"id": "VHF-TK5ZAO-145.4125", "band": "VHF", "call": "TK5ZAO", "name": "PATRIMONIO", "dept": "20", "lat": 42.695052, "lon": 9.400521, "tx": "145.4125", "rx": "430.9125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN42QQ86BT", "alt": 960, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "TK5AP"}, {"id": "VHF-TK5ZCF-145.6375", "band": "VHF", "call": "TK5ZCF", "name": "ALATA", "dept": "20", "lat": 41.954427, "lon": 8.699479, "tx": "145.6375", "rx": "145.0375", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "88.5 Hz", "loc": "JN41IW39WB", "alt": 764, "range": 65, "status": "Actif", "power": "10 W", "antenna": "Colinéaire", "resp": "TK5EP"}, {"id": "VHF-TK5ZME-145.7125", "band": "VHF", "call": "TK5ZME", "name": "ANTISANTI", "dept": "20", "lat": 42.168142, "lon": 9.335938, "tx": "145.7125", "rx": "145.1125", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "88.5 Hz", "loc": "JN42QE00HI", "alt": 684, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "TK1CX"}, {"id": "VHF-F5ZIN-145.6000", "band": "VHF", "call": "F5ZIN", "name": "PLOUNEVEZ-MOEDEC", "dept": "22", "lat": 48.556163, "lon": -3.464063, "tx": "145.6000", "rx": "145.0000", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "71.9 Hz", "loc": "IN88GN43HL", "alt": 222, "range": 35, "status": "Actif", "power": "20 W", "antenna": "DX-510", "resp": "F5NLG"}, {"id": "VHF-F5ZIS-145.2375", "band": "VHF", "call": "F5ZIS", "name": "MATIGNON", "dept": "22", "lat": 48.607899, "lon": -2.276215, "tx": "145.2375", "rx": "432.6500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "71.9 Hz", "loc": "IN88UO65UV", "alt": 55, "range": 35, "status": "Actif", "power": "10 W", "antenna": "Colinéaire", "resp": "F6HRP"}, {"id": "VHF-F5ZIT-145.2250", "band": "VHF", "call": "F5ZIT", "name": "PERROS-GUIREC", "dept": "22", "lat": 48.801649, "lon": -3.474826, "tx": "145.2250", "rx": "432.6500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "71.9 Hz", "loc": "IN88GT32AJ", "alt": 82, "range": 35, "status": "Actif", "power": "10 W", "antenna": "Colinéaire", "resp": "F6HRP"}, {"id": "VHF-F5ZIU-145.4625", "band": "VHF", "call": "F5ZIU", "name": "LA HARMOYE", "dept": "22", "lat": 48.364323, "lon": -3.009896, "tx": "145.4625", "rx": "432.6500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "71.9 Hz", "loc": "IN88LI87TK", "alt": 318, "range": 44, "status": "Actif", "power": "10 W", "antenna": "Colinéaire", "resp": "F6HRP"}, {"id": "VHF-F5ZIV-145.4875", "band": "VHF", "call": "F5ZIV", "name": "SAINT-BRIEUC", "dept": "22", "lat": 48.516406, "lon": -2.799132, "tx": "145.4875", "rx": "432.6500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "71.9 Hz", "loc": "IN88OM43CW", "alt": 119, "range": 35, "status": "Actif", "power": "10 W", "antenna": "Colinéaire", "resp": "F6HRP"}, {"id": "VHF-F5ZJR-145.2875", "band": "VHF", "call": "F5ZJR", "name": "PLESSALA", "dept": "22", "lat": 48.322309, "lon": -2.583854, "tx": "145.2875", "rx": "432.6500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "71.9 Hz", "loc": "IN88QH97WI", "alt": 335, "range": 44, "status": "Actif", "power": "10 W", "antenna": "Colinéaire", "resp": "F6HRP"}, {"id": "VHF-F5ZQF-145.6000", "band": "VHF", "call": "F5ZQF", "name": "ST-LEGER-LE-GUERET.", "dept": "23", "lat": 46.156337, "lon": 1.836285, "tx": "145.6000", "rx": "145.0000", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "88.5 Hz", "loc": "JN06WD07IM", "alt": 685, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4DZF"}, {"id": "VHF-F1ZWT-145.6625", "band": "VHF", "call": "F1ZWT", "name": "SAINT SAUVEUR", "dept": "24", "lat": 44.87908, "lon": 0.589062, "tx": "145.6625", "rx": "145.0625", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN04HV00QX", "alt": 111, "range": 35, "status": "Actif", "power": "22 W", "antenna": "—", "resp": "F4DPA"}, {"id": "VHF-F5ZFX-145.6250", "band": "VHF", "call": "F5ZFX", "name": "DOMME", "dept": "24", "lat": 44.790885, "lon": 1.244618, "tx": "145.6250", "rx": "145.0250", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN04OS99IT", "alt": 296, "range": 44, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F5FS"}, {"id": "VHF-F5ZKG-144.8750", "band": "VHF", "call": "F5ZKG", "name": "SARLAT-LA-CANEDA", "dept": "24", "lat": 44.878906, "lon": 1.248785, "tx": "144.8750", "rx": "431.3500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN04OV90UW", "alt": 279, "range": 44, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F5FS"}, {"id": "VHF-F5ZKH-144.6750", "band": "VHF", "call": "F5ZKH", "name": "SARLAT-LA-CANEDA", "dept": "24", "lat": 44.924219, "lon": 1.198437, "tx": "144.6750", "rx": "432.5500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN04OW31TT", "alt": 316, "range": 44, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F5FS"}, {"id": "VHF-F5ZKI-144.7750", "band": "VHF", "call": "F5ZKI", "name": "THIVIERS", "dept": "24", "lat": 45.411892, "lon": 0.909201, "tx": "144.7750", "rx": "432.5500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN05KJ98CU", "alt": 293, "range": 44, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F5FS"}, {"id": "VHF-F5ZKJ-144.5500", "band": "VHF", "call": "F5ZKJ", "name": "MONBAZILLAC", "dept": "24", "lat": 44.790885, "lon": 0.498785, "tx": "144.5500", "rx": "432.5500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN04FS99UT", "alt": 176, "range": 35, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F5FS"}, {"id": "VHF-F5ZKK-144.7250", "band": "VHF", "call": "F5ZKK", "name": "LA CHAPELLE-GON.", "dept": "24", "lat": 45.233941, "lon": 0.614757, "tx": "144.7250", "rx": "432.5500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN05HF36SD", "alt": 234, "range": 35, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F5FS"}, {"id": "VHF-F5ZIQ-145.4500", "band": "VHF", "call": "F5ZIQ", "name": "BESANCON", "dept": "25", "lat": 47.252865, "lon": 5.980382, "tx": "145.4500", "rx": "432.5500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN27XG70PQ", "alt": 349, "range": 44, "status": "Actif", "power": "20 W", "antenna": "Colinéaire", "resp": "F5AOD"}, {"id": "VHF-F1ZOY-144.6250", "band": "VHF", "call": "F1ZOY", "name": "NIMES", "dept": "30", "lat": 43.84592, "lon": 4.356424, "tx": "144.6250", "rx": "439.9875", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "67.0 Hz", "loc": "JN23EU23SA", "alt": 97, "range": 35, "status": "Actif", "power": "10 W", "antenna": "Colinéaire", "resp": "F1FCO"}, {"id": "VHF-F5ZOR-145.2500", "band": "VHF", "call": "F5ZOR", "name": "BEZOUCE", "dept": "30", "lat": 43.889323, "lon": 4.490799, "tx": "145.2500", "rx": "431.2500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN23FV83VK", "alt": 130, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5IHN"}, {"id": "VHF-F1ZLS-144.9250", "band": "VHF", "call": "F1ZLS", "name": "LHERM", "dept": "31", "lat": 43.422309, "lon": 1.201562, "tx": "144.9250", "rx": "144.9250", "shift": "Simplex", "mode": "FM (analogique)", "ctcss": "71.9 Hz", "loc": "JN03OK41EI", "alt": 229, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4GRL"}, {"id": "VHF-F1ZCW-145.7250", "band": "VHF", "call": "F1ZCW", "name": "CAPIAN", "dept": "33", "lat": 44.710851, "lon": -0.299132, "tx": "145.7250", "rx": "145.1250", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "82.5 Hz", "loc": "IN94UR40CO", "alt": 101, "range": 35, "status": "Actif", "power": "50 W", "antenna": "Colinéaire", "resp": "F5OZF"}, {"id": "VHF-F1ZXW-145.3625", "band": "VHF", "call": "F1ZXW", "name": "SAINT-PALAIS", "dept": "33", "lat": 45.301823, "lon": -0.583854, "tx": "145.3625", "rx": "433.5250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "82.5 Hz", "loc": "IN95QH92WK", "alt": 63, "range": 35, "status": "Actif", "power": "10 W", "antenna": "Yagi 3 Elts", "resp": "F4NYC"}, {"id": "VHF-F5ZFW-145.2250", "band": "VHF", "call": "F5ZFW", "name": "LA TESTE-DE-BUCH", "dept": "33", "lat": 44.621788, "lon": -1.149132, "tx": "145.2250", "rx": "433.5250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN94KO29CF", "alt": 6, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6LIA"}, {"id": "VHF-F5ZZD-145.6375", "band": "VHF", "call": "F5ZZD", "name": "'SAINT-JEAN-D''ILLAC'", "dept": "33", "lat": 44.798003, "lon": -0.777257, "tx": "145.6375", "rx": "145.0375", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "82.5 Hz", "loc": "IN94OT61RM", "alt": 56, "range": 35, "status": "Actif", "power": "50 W", "antenna": "Tx X300 / Rx X510", "resp": "F5NNN"}, {"id": "VHF-F6ZCF-145.2875", "band": "VHF", "call": "F6ZCF", "name": "SAINT-MORILLON", "dept": "33", "lat": 44.651476, "lon": -0.530729, "tx": "145.2875", "rx": "145.2875", "shift": "Simplex", "mode": "FM (analogique)", "ctcss": "77.0 Hz", "loc": "IN94RP66HI", "alt": 51, "range": 35, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F4JGI"}, {"id": "VHF-F1ZGU-145.6875", "band": "VHF", "call": "F1ZGU", "name": "LOUPIAN", "dept": "34", "lat": 43.452865, "lon": 3.623785, "tx": "145.6875", "rx": "145.0875", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN13TK48UQ", "alt": 46, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F6IQA"}, {"id": "VHF-F1ZBX-145.6750", "band": "VHF", "call": "F1ZBX", "name": "PAIMPONT", "dept": "35", "lat": 48.010677, "lon": -2.240799, "tx": "145.6750", "rx": "145.0750", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "71.9 Hz", "loc": "IN88VA12CN", "alt": 235, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1DKN"}, {"id": "VHF-F5ZDE-145.6375", "band": "VHF", "call": "F5ZDE", "name": "AIGURANDE SUR BOU.", "dept": "36", "lat": 46.446441, "lon": 1.81684, "tx": "145.6375", "rx": "145.0375", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN06VK87AD", "alt": 432, "range": 52, "status": "Actif", "power": "25 W", "antenna": "Colinéaire", "resp": "F4IGI"}, {"id": "VHF-F5ZXW-145.2875", "band": "VHF", "call": "F5ZXW", "name": "CELON", "dept": "36", "lat": 46.546615, "lon": 1.505035, "tx": "145.2875", "rx": "431.0875", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "136.5 Hz", "loc": "JN06SN01OE", "alt": 232, "range": 35, "status": "Actif", "power": "10 W", "antenna": "Colinéaire", "resp": "F5EWV"}, {"id": "VHF-F5ZLP-145.7375", "band": "VHF", "call": "F5ZLP", "name": "MAZIERES-DE-TOUR.", "dept": "37", "lat": 47.376476, "lon": 0.405382, "tx": "145.7375", "rx": "145.1375", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "1 750.0 Hz", "loc": "JN07EJ80PI", "alt": 100, "range": 35, "status": "Actif", "power": "100 W", "antenna": "—", "resp": "F6CJP"}, {"id": "VHF-F1ZCQ-145.6500", "band": "VHF", "call": "F1ZCQ", "name": "ECHIROLLES", "dept": "38", "lat": 45.144531, "lon": 5.700174, "tx": "145.6500", "rx": "145.0500", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN25UD44AQ", "alt": 218, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F5LGJ"}, {"id": "VHF-F1ZFX-145.4750", "band": "VHF", "call": "F1ZFX", "name": "ST NIZIER DU MOUCH.", "dept": "38", "lat": 45.147656, "lon": 5.63941, "tx": "145.4750", "rx": "432.5500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN25TD65RK", "alt": 1901, "range": 110, "status": "Actif", "power": "5 W", "antenna": "—", "resp": "F1LVT"}, {"id": "VHF-F1ZIC-144.9500", "band": "VHF", "call": "F1ZIC", "name": "VILLARD-ST-CHRIST.", "dept": "38", "lat": 45.000434, "lon": 5.832118, "tx": "144.9500", "rx": "432.5500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "88.5 Hz", "loc": "JN25VA90UC", "alt": 2120, "range": 110, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1GFB"}, {"id": "VHF-F1ZJQ-145.2875", "band": "VHF", "call": "F1ZJQ", "name": "SAINT-BERNARD", "dept": "38", "lat": 45.336719, "lon": 5.90191, "tx": "145.2875", "rx": "145.2875", "shift": "Simplex", "mode": "FM (analogique)", "ctcss": "74.4 Hz", "loc": "JN25WI80FT", "alt": 1065, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4CZX"}, {"id": "VHF-F1ZTH-145.2125", "band": "VHF", "call": "F1ZTH", "name": "BOURGOIN-JALLIEU", "dept": "38", "lat": 45.599913, "lon": 5.284201, "tx": "145.2125", "rx": "50.5375", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN25PO43CX", "alt": 338, "range": 44, "status": "Actif", "power": "—", "antenna": "Tri-bande", "resp": "F4IJC"}, {"id": "VHF-F5ZBP-145.7750", "band": "VHF", "call": "F5ZBP", "name": "SAINT-THIEBAUD", "dept": "39", "lat": 46.972135, "lon": 5.886632, "tx": "145.7750", "rx": "145.1750", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN26WX63JH", "alt": 846, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5SN"}, {"id": "VHF-F5ZNS-144.6500", "band": "VHF", "call": "F5ZNS", "name": "ROCHEFORT-SUR-NEN.", "dept": "39", "lat": 47.134462, "lon": 5.552257, "tx": "144.6500", "rx": "430.6500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "77.0 Hz", "loc": "JN27SD62GG", "alt": 225, "range": 35, "status": "Actif", "power": "5 W", "antenna": "Bibande", "resp": "F5GIP"}, {"id": "VHF-F1ZID-145.4375", "band": "VHF", "call": "F1ZID", "name": "SAINT-APPOLINARD", "dept": "42", "lat": 45.346788, "lon": 4.646701, "tx": "145.4375", "rx": "145.4375", "shift": "Simplex", "mode": "FM (analogique)", "ctcss": "123.0 Hz", "loc": "JN25HI73OF", "alt": 500, "range": 52, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4ASS"}, {"id": "VHF-F1ZTA-144.7750", "band": "VHF", "call": "F1ZTA", "name": "VERANNE", "dept": "42", "lat": 45.389149, "lon": 4.603993, "tx": "144.7750", "rx": "439.5250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN25HJ23LJ", "alt": 1387, "range": 92, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6EAJ"}, {"id": "VHF-F5ZBR-145.6125", "band": "VHF", "call": "F5ZBR", "name": "SAINT-ETIENNE", "dept": "42", "lat": 45.430122, "lon": 4.365799, "tx": "145.6125", "rx": "145.0125", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "123.0 Hz", "loc": "JN25EK33VF", "alt": 695, "range": 65, "status": "Actif", "power": "60 W", "antenna": "Dir. NNE", "resp": "F5LTP"}, {"id": "VHF-F1ZFD-145.6625", "band": "VHF", "call": "F1ZFD", "name": "FIX-SAINT-GENEYS", "dept": "43", "lat": 45.122656, "lon": 3.647049, "tx": "145.6625", "rx": "145.0625", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "123.0 Hz", "loc": "JN15TC79PK", "alt": 1005, "range": 78, "status": "Actif", "power": "7 W", "antenna": "—", "resp": "F1HAW"}, {"id": "VHF-F1ZTL-145.7375", "band": "VHF", "call": "F1ZTL", "name": "LES ESTABLES", "dept": "43", "lat": 44.917448, "lon": 4.153299, "tx": "145.7375", "rx": "145.1375", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "123.0 Hz", "loc": "JN24BW80JE", "alt": 1691, "range": 92, "status": "Actif", "power": "100 W", "antenna": "—", "resp": "F1HAW"}, {"id": "VHF-F1ZBJ-144.5750", "band": "VHF", "call": "F1ZBJ", "name": "PRINQUIAU", "dept": "44", "lat": 47.397309, "lon": -2.005382, "tx": "144.5750", "rx": "430.2500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN87XJ95II", "alt": 67, "range": 35, "status": "Actif", "power": "5 W", "antenna": "—", "resp": "F4EZC"}, {"id": "VHF-F1ZWM-144.5500", "band": "VHF", "call": "F1ZWM", "name": "CORCOUE-SUR-LOGNE", "dept": "44", "lat": 46.958594, "lon": -1.566146, "tx": "144.5500", "rx": "439.5500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN96FX20BB", "alt": 47, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4EZC"}, {"id": "VHF-F5ZKC-145.6375", "band": "VHF", "call": "F5ZKC", "name": "ST-MICHEL-CHEF-CHEF", "dept": "44", "lat": 47.18342, "lon": -2.090451, "tx": "145.6375", "rx": "145.0375", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN87WE94DA", "alt": 46, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F8CED"}, {"id": "VHF-F5ZHF-145.6250", "band": "VHF", "call": "F5ZHF", "name": "ORLEANS", "dept": "45", "lat": 47.91276, "lon": 1.906424, "tx": "145.6250", "rx": "145.0250", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN07WV89SB", "alt": 170, "range": 35, "status": "Actif", "power": "20 W", "antenna": "Colinéaire", "resp": "F1BZG"}, {"id": "VHF-F5ZVB-145.6750", "band": "VHF", "call": "F5ZVB", "name": "AMILLY", "dept": "45", "lat": 47.975608, "lon": 2.767535, "tx": "145.6750", "rx": "145.0750", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "1 750.0 Hz", "loc": "JN17JX24CD", "alt": 114, "range": 35, "status": "Actif", "power": "40 W", "antenna": "Colinéaire", "resp": "F4HKP"}, {"id": "VHF-F1ZMQ-145.6375", "band": "VHF", "call": "F1ZMQ", "name": "ESPEYROUX", "dept": "46", "lat": 44.773177, "lon": 1.93559, "tx": "145.6375", "rx": "145.0375", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN04XS25GN", "alt": 532, "range": 52, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4CEQ"}, {"id": "VHF-F5ZET-145.6875", "band": "VHF", "call": "F5ZET", "name": "LAMOTHE-CASSEL", "dept": "46", "lat": 44.615191, "lon": 1.491146, "tx": "145.6875", "rx": "145.0875", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN04RO87WP", "alt": 436, "range": 52, "status": "Actif", "power": "12 W", "antenna": "—", "resp": "F5FFN"}, {"id": "VHF-F5ZAO-145.6000", "band": "VHF", "call": "F5ZAO", "name": "PUJOLS", "dept": "47", "lat": 44.386719, "lon": 0.687674, "tx": "145.6000", "rx": "145.0000", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN04IJ22MT", "alt": 157, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6HRY"}, {"id": "VHF-F1ZSM-145.6625", "band": "VHF", "call": "F1ZSM", "name": "VERRIERES EN ANJOU", "dept": "49", "lat": 47.496267, "lon": -0.490799, "tx": "145.6625", "rx": "145.0625", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN97SL19CC", "alt": 29, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4HUX"}, {"id": "VHF-F1ZBL-145.2500", "band": "VHF", "call": "F1ZBL", "name": "EQUEURDREVILLE-HA.", "dept": "50", "lat": 49.641753, "lon": -1.657465, "tx": "145.2500", "rx": "431.2500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN99EP14CA", "alt": 58, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4RTE"}, {"id": "VHF-F5ZHY-145.6875", "band": "VHF", "call": "F5ZHY", "name": "MONTABOT", "dept": "50", "lat": 48.933594, "lon": -1.156076, "tx": "145.6875", "rx": "145.0875", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN98KW14GB", "alt": 272, "range": 44, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5HVI"}, {"id": "VHF-F5ZDL-145.6375", "band": "VHF", "call": "F5ZDL", "name": "TILLOY ET BELLAY", "dept": "51", "lat": 49.035677, "lon": 4.616146, "tx": "145.6375", "rx": "145.0375", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN29HA38WN", "alt": 187, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F5JNI"}, {"id": "VHF-F5ZEC-145.7000", "band": "VHF", "call": "F5ZEC", "name": "SEXFONTAINES", "dept": "52", "lat": 48.206684, "lon": 5.042188, "tx": "145.7000", "rx": "145.1000", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN28ME59BO", "alt": 400, "range": 52, "status": "Actif", "power": "60 W", "antenna": "—", "resp": "F8FLN"}, {"id": "VHF-F5ZHA-145.4675", "band": "VHF", "call": "F5ZHA", "name": "LAVAL", "dept": "53", "lat": 48.069531, "lon": -0.766146, "tx": "145.4675", "rx": "432.5750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN98OB86BQ", "alt": 55, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5BUF"}, {"id": "VHF-F6ZCE-145.7000", "band": "VHF", "call": "F6ZCE", "name": "PRE-EN-PAIL", "dept": "53", "lat": 48.457899, "lon": -0.157118, "tx": "145.7000", "rx": "145.1000", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "123.0 Hz", "loc": "IN98WK19DV", "alt": 417, "range": 52, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F4GZR"}, {"id": "VHF-F1ZHQ-145.3000", "band": "VHF", "call": "F1ZHQ", "name": "MAXEVILLE", "dept": "54", "lat": 48.700781, "lon": 6.130382, "tx": "145.3000", "rx": "145.3000", "shift": "Simplex", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN38BQ58PE", "alt": 350, "range": 52, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4GEN"}, {"id": "VHF-F5ZUD-145.7125", "band": "VHF", "call": "F5ZUD", "name": "VANDOEUVRE-LES-N.", "dept": "54", "lat": 48.647483, "lon": 6.152951, "tx": "145.7125", "rx": "145.1125", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN38BP85IJ", "alt": 394, "range": 52, "status": "Actif", "power": "4 W", "antenna": "—", "resp": "F5TSB"}, {"id": "VHF-F1ZGN-145.4250", "band": "VHF", "call": "F1ZGN", "name": "SOMMEDIEUE", "dept": "55", "lat": 49.12474, "lon": 5.480729, "tx": "145.4250", "rx": "432.5375", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN29RC79QW", "alt": 389, "range": 52, "status": "Actif", "power": "35 W", "antenna": "Colinéaire", "resp": "F1SNL"}, {"id": "VHF-F1ZGP-145.2875", "band": "VHF", "call": "F1ZGP", "name": "BAR-LE-DUC", "dept": "55", "lat": 48.763628, "lon": 5.156076, "tx": "145.2875", "rx": "432.5375", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN28NS83RG", "alt": 274, "range": 44, "status": "Actif", "power": "35 W", "antenna": "Colinéaire", "resp": "F1SNL"}, {"id": "VHF-F1ZBZ-145.0250", "band": "VHF", "call": "F1ZBZ", "name": "LORIENT", "dept": "56", "lat": 47.748524, "lon": -3.367535, "tx": "145.0250", "rx": "431.2000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN87HR59VP", "alt": 21, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F4EYR"}, {"id": "VHF-F1ZBZ-145.1375", "band": "VHF", "call": "F1ZBZ", "name": "LORIENT", "dept": "56", "lat": 47.748524, "lon": -3.367535, "tx": "145.1375", "rx": "431.2000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN87HR59VP", "alt": 21, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F4EYR"}, {"id": "VHF-F5ZPE-145.7375", "band": "VHF", "call": "F5ZPE", "name": "BIGNAN", "dept": "56", "lat": 47.857899, "lon": -2.786285, "tx": "145.7375", "rx": "145.1375", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "71.9 Hz", "loc": "IN87OU55PV", "alt": 177, "range": 35, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F1BWT"}, {"id": "VHF-F1ZAE-145.6750", "band": "VHF", "call": "F1ZAE", "name": "PIERREVILLERS", "dept": "57", "lat": 49.215885, "lon": 6.072396, "tx": "145.6750", "rx": "145.0750", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN39AF81QT", "alt": 376, "range": 52, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1TZU"}, {"id": "VHF-F1ZPJ-145.7500", "band": "VHF", "call": "F1ZPJ", "name": "SAINT-AVOLD", "dept": "57", "lat": 49.105469, "lon": 6.719271, "tx": "145.7500", "rx": "145.1500", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN39IC65HH", "alt": 319, "range": 44, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1TNJ"}, {"id": "VHF-F1ZTK-145.7625", "band": "VHF", "call": "F1ZTK", "name": "LILLE", "dept": "59", "lat": 50.630469, "lon": 3.069965, "tx": "145.7625", "rx": "145.1625", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JO10MP81JH", "alt": 25, "range": 35, "status": "Actif", "power": "25 W", "antenna": "Colinéaire", "resp": "F4INM"}, {"id": "VHF-F1ZFC-144.7750", "band": "VHF", "call": "F1ZFC", "name": "TROUSSURES", "dept": "60", "lat": 49.376302, "lon": 1.951215, "tx": "144.7750", "rx": "432.6000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN09XJ40DH", "alt": 228, "range": 35, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F1PRY"}, {"id": "VHF-F1ZHS-145.4500", "band": "VHF", "call": "F1ZHS", "name": "TILLE", "dept": "60", "lat": 49.451823, "lon": 2.103646, "tx": "145.4500", "rx": "432.6000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19BK28KK", "alt": 102, "range": 35, "status": "Actif", "power": "20 W", "antenna": "Colinéaire", "resp": "F1DLZ"}, {"id": "VHF-F1ZIV-145.7750", "band": "VHF", "call": "F1ZIV", "name": "SAINTE-GENEVIEVE", "dept": "60", "lat": 49.28533, "lon": 2.216493, "tx": "145.7750", "rx": "145.1750", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19CG58XL", "alt": 205, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1SFY"}, {"id": "VHF-F1ZRJ-145.4750", "band": "VHF", "call": "F1ZRJ", "name": "LARBROYE", "dept": "60", "lat": 49.576128, "lon": 2.96059, "tx": "145.4750", "rx": "432.6000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19LN58GG", "alt": 145, "range": 35, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F1PRY"}, {"id": "VHF-F1ZRK-144.8500", "band": "VHF", "call": "F1ZRK", "name": "CREVECOEUR-LE-GRAND", "dept": "60", "lat": 49.605816, "lon": 2.07309, "tx": "144.8500", "rx": "432.6000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19AO85SJ", "alt": 179, "range": 35, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F1PRY"}, {"id": "VHF-F1ZRL-144.7250", "band": "VHF", "call": "F1ZRL", "name": "LA-NEUVILLE-GARNIER", "dept": "60", "lat": 49.32717, "lon": 2.061285, "tx": "144.7250", "rx": "432.6000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19AH78IM", "alt": 230, "range": 35, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F1PRY"}, {"id": "VHF-F1ZRM-144.6750", "band": "VHF", "call": "F1ZRM", "name": "MARGNY-LES-COMP.", "dept": "60", "lat": 49.435503, "lon": 2.803993, "tx": "144.6750", "rx": "432.6000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19JK64LM", "alt": 95, "range": 35, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F1PRY"}, {"id": "VHF-F1ZRN-144.5500", "band": "VHF", "call": "F1ZRN", "name": "CREIL", "dept": "60", "lat": 49.252691, "lon": 2.467535, "tx": "144.5500", "rx": "432.6000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19FG60CP", "alt": 77, "range": 35, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F1PRY"}, {"id": "VHF-F1ZFM-145.6875", "band": "VHF", "call": "F1ZFM", "name": "BOUVIGNY-BOYEFFL.", "dept": "62", "lat": 50.418663, "lon": 2.659549, "tx": "145.6875", "rx": "145.0875", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JO10HK90DL", "alt": 193, "range": 35, "status": "Actif", "power": "40 W", "antenna": "—", "resp": "F1PSH"}, {"id": "VHF-F1ZHC-145.4750", "band": "VHF", "call": "F1ZHC", "name": "ROCLINCOURT", "dept": "62", "lat": 50.321788, "lon": 2.802257, "tx": "145.4750", "rx": "432.4000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JO10JH67GF", "alt": 101, "range": 35, "status": "Actif", "power": "27 W", "antenna": "—", "resp": "F1FFR"}, {"id": "VHF-F1ZJB-145.4500", "band": "VHF", "call": "F1ZJB", "name": "SENINGHEM", "dept": "62", "lat": 50.709288, "lon": 2.044271, "tx": "145.4500", "rx": "432.4000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JO10AR50HF", "alt": 191, "range": 35, "status": "Actif", "power": "27 W", "antenna": "—", "resp": "F1FFR"}, {"id": "VHF-F1ZVV-145.6625", "band": "VHF", "call": "F1ZVV", "name": "ST-MARTIN-BOULOGNE", "dept": "62", "lat": 50.718316, "lon": 1.650521, "tx": "145.6625", "rx": "145.0625", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "123.0 Hz", "loc": "JO00TR82BJ", "alt": 181, "range": 35, "status": "Actif", "power": "50 W", "antenna": "Colinéaire", "resp": "F4HJG"}, {"id": "VHF-F1ZBS-145.7625", "band": "VHF", "call": "F1ZBS", "name": "LE CREST", "dept": "63", "lat": 45.521094, "lon": 2.831424, "tx": "145.7625", "rx": "145.1625", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN15JM95SB", "alt": 1820, "range": 110, "status": "Actif", "power": "90 W", "antenna": "—", "resp": "F1NYO"}, {"id": "VHF-F1ZUI-145.7375", "band": "VHF", "call": "F1ZUI", "name": "IROULEGUY", "dept": "64", "lat": 43.199392, "lon": -1.290799, "tx": "145.7375", "rx": "145.1375", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "85.4 Hz", "loc": "IN93IE57CU", "alt": 810, "range": 65, "status": "Actif", "power": "75 W", "antenna": "—", "resp": "F4IAS"}, {"id": "VHF-F1ZUI-145.7375", "band": "VHF", "call": "F1ZUI", "name": "IROULEGUY", "dept": "64", "lat": 43.199392, "lon": -1.290799, "tx": "145.7375", "rx": "51.4000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN93IE57CU", "alt": 810, "range": 65, "status": "Actif", "power": "75 W", "antenna": "—", "resp": "F4IAS"}, {"id": "VHF-F6ZCV-145.7000", "band": "VHF", "call": "F6ZCV", "name": "ARETTE-LA-PIERRE-SAINT-MARTIN", "dept": "64", "lat": 42.978212, "lon": -0.754688, "tx": "145.7000", "rx": "145.1000", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN92OX94KS", "alt": 1687, "range": 92, "status": "Actif", "power": "50 W", "antenna": "—", "resp": "F6ENL"}, {"id": "VHF-F5ZKT-145.6750", "band": "VHF", "call": "F5ZKT", "name": "'GERMS-SUR-L''OUSSOUET'", "dept": "65", "lat": 43.056684, "lon": 0.059201, "tx": "145.6750", "rx": "145.0750", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN03AB73CO", "alt": 923, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5SEP"}, {"id": "VHF-F1ZCM-145.6375", "band": "VHF", "call": "F1ZCM", "name": "CERET", "dept": "66", "lat": 42.447135, "lon": 2.755729, "tx": "145.6375", "rx": "145.0375", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN12JK07QH", "alt": 1093, "range": 78, "status": "Actif", "power": "10 W", "antenna": "Directive", "resp": "F5HBI"}, {"id": "VHF-F1ZOP-145.4625", "band": "VHF", "call": "F1ZOP", "name": "VILLEFRANCHE-DE-C.", "dept": "66", "lat": 42.599219, "lon": 2.362326, "tx": "145.4625", "rx": "432.8250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN12EO33LT", "alt": 1004, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4GWO"}, {"id": "VHF-F5ZEZ-145.6625", "band": "VHF", "call": "F5ZEZ", "name": "EYNE", "dept": "66", "lat": 42.461024, "lon": 2.110243, "tx": "145.6625", "rx": "145.0625", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "1 750.0 Hz", "loc": "JN12BL30FP", "alt": 2293, "range": 110, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F5ISQ"}, {"id": "VHF-F1ZUV-144.7500", "band": "VHF", "call": "F1ZUV", "name": "STRASBOURG", "dept": "67", "lat": 48.583941, "lon": 7.743924, "tx": "144.7500", "rx": "439.7500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "67.0 Hz", "loc": "JN38UO90GD", "alt": 147, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1GWO"}, {"id": "VHF-F5ZAW-145.2125", "band": "VHF", "call": "F5ZAW", "name": "BELLEFOSSE", "dept": "67", "lat": 48.392969, "lon": 7.269618, "tx": "145.2125", "rx": "433.4250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "67.0 Hz", "loc": "JN38PJ24IH", "alt": 1100, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6BUF"}, {"id": "VHF-F5ZCQ-145.7250", "band": "VHF", "call": "F5ZCQ", "name": "ROTT", "dept": "67", "lat": 49.027865, "lon": 7.90434, "tx": "145.7250", "rx": "145.1250", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN39WA86MQ", "alt": 308, "range": 44, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5RCT"}, {"id": "VHF-F1ZDG-145.6250", "band": "VHF", "call": "F1ZDG", "name": "SONDERNACH", "dept": "68", "lat": 47.980816, "lon": 7.126215, "tx": "145.6250", "rx": "145.0250", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN37NX55DJ", "alt": 1267, "range": 92, "status": "Actif", "power": "—", "antenna": "Colinéaire", "resp": "F4MCT"}, {"id": "VHF-F1ZFF-145.2250", "band": "VHF", "call": "F1ZFF", "name": "ST-ROMAIN-EN-GAL", "dept": "69", "lat": 45.532552, "lon": 4.808507, "tx": "145.2250", "rx": "1291.8750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN25JM77AT", "alt": 475, "range": 52, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1IMO"}, {"id": "VHF-F1ZFG-145.6000", "band": "VHF", "call": "F1ZFG", "name": "ST CYR AU MT. D OR", "dept": "69", "lat": 45.823177, "lon": 4.820312, "tx": "145.6000", "rx": "145.0000", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN25JT87KN", "alt": 474, "range": 52, "status": "Actif", "power": "50 W", "antenna": "—", "resp": "F4HIN"}, {"id": "VHF-F1ZFH-145.6875", "band": "VHF", "call": "F1ZFH", "name": "COURZIEU", "dept": "69", "lat": 45.727691, "lon": 4.597743, "tx": "145.6875", "rx": "145.0875", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "123.0 Hz", "loc": "JN25HR14RP", "alt": 889, "range": 65, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F4GSP"}, {"id": "VHF-F1ZDK-145.7500", "band": "VHF", "call": "F1ZDK", "name": "MONT-ST-VINCENT", "dept": "71", "lat": 46.627517, "lon": 4.477257, "tx": "145.7500", "rx": "145.1500", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN26FP70GO", "alt": 607, "range": 65, "status": "Actif", "power": "40 W", "antenna": "—", "resp": "F5RRB"}, {"id": "VHF-F5ZKM-145.5750", "band": "VHF", "call": "F5ZKM", "name": "MONTMELARD", "dept": "71", "lat": 46.326128, "lon": 4.427604, "tx": "145.5750", "rx": "432.5750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN26FH18HG", "alt": 764, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5PJG"}, {"id": "VHF-F1ZMP-145.5875", "band": "VHF", "call": "F1ZMP", "name": "LE MANS", "dept": "72", "lat": 47.977691, "lon": 0.200868, "tx": "145.5875", "rx": "144.9875", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "103.5 Hz", "loc": "JN07CX44CP", "alt": 57, "range": 35, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F4GDI"}, {"id": "VHF-F1ZHE-145.2625", "band": "VHF", "call": "F1ZHE", "name": "MONTVALEZAN", "dept": "73", "lat": 45.631337, "lon": 6.847743, "tx": "145.2625", "rx": "432.5125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "67.0 Hz", "loc": "JN35KP11RM", "alt": 1866, "range": 110, "status": "Actif", "power": "20 W", "antenna": "Colinéaire", "resp": "F4CZX"}, {"id": "VHF-F1ZHG-145.2875", "band": "VHF", "call": "F1ZHG", "name": "ALBERTVILLE", "dept": "73", "lat": 45.677865, "lon": 6.427604, "tx": "145.2875", "rx": "432.5125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "67.0 Hz", "loc": "JN35FQ12HQ", "alt": 1128, "range": 78, "status": "Actif", "power": "20 W", "antenna": "Colinéaire", "resp": "F4CZX"}, {"id": "VHF-F5ZGT-145.4500", "band": "VHF", "call": "F5ZGT", "name": "ST-MARTIN-DE-BELLEV.", "dept": "73", "lat": 45.263976, "lon": 6.559896, "tx": "145.4500", "rx": "432.5125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "67.0 Hz", "loc": "JN35GG73EI", "alt": 3163, "range": 110, "status": "Actif", "power": "20 W", "antenna": "Colinéaire", "resp": "F2JD"}, {"id": "VHF-F5ZLV-145.4125", "band": "VHF", "call": "F5ZLV", "name": "VIUZ-LA-CHIESAZ", "dept": "74", "lat": 45.772656, "lon": 6.090451, "tx": "145.4125", "rx": "432.6500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN35BS05UK", "alt": 1590, "range": 92, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5IDF"}, {"id": "VHF-F1ZSY-145.7000", "band": "VHF", "call": "F1ZSY", "name": "PARIS 16", "dept": "75", "lat": 48.868663, "lon": 2.285243, "tx": "145.7000", "rx": "145.1000", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN18DU48FL", "alt": 73, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1VIP"}, {"id": "VHF-F1ZTC-145.7875", "band": "VHF", "call": "F1ZTC", "name": "PARIS-16", "dept": "75", "lat": 48.871094, "lon": 2.291493, "tx": "145.7875", "rx": "145.1875", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "82.5 Hz", "loc": "JN18DU49XB", "alt": 74, "range": 35, "status": "Actif", "power": "1 W", "antenna": "Colinéaire", "resp": "F1HBG"}, {"id": "VHF-F1ZFR-145.5875", "band": "VHF", "call": "F1ZFR", "name": "FECAMP", "dept": "76", "lat": 49.748351, "lon": 0.390799, "tx": "145.5875", "rx": "432.5875", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN09ER69VO", "alt": 96, "range": 35, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F4GGF"}, {"id": "VHF-F1ZUE-145.7875", "band": "VHF", "call": "F1ZUE", "name": "'ST NICOLAS D''ALIER.'", "dept": "76", "lat": 49.872309, "lon": 1.250868, "tx": "145.7875", "rx": "145.1875", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN09PU09CI", "alt": 149, "range": 35, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F4DCI"}, {"id": "VHF-F1ZUZ-144.7625", "band": "VHF", "call": "F1ZUZ", "name": "BOOS", "dept": "76", "lat": 49.387934, "lon": 1.186632, "tx": "144.7625", "rx": "432.7625", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "94.8 Hz", "loc": "JN09OJ23JC", "alt": 153, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4HOG"}, {"id": "VHF-F5ZEV-145.7250", "band": "VHF", "call": "F5ZEV", "name": "LE HAVRE", "dept": "76", "lat": 49.505642, "lon": 0.181771, "tx": "145.7250", "rx": "145.1250", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "1 750.0 Hz", "loc": "JN09CM11TI", "alt": 90, "range": 35, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F1BGI"}, {"id": "VHF-F5ZFF-145.6375", "band": "VHF", "call": "F5ZFF", "name": "MONT-ST-AIGNAN", "dept": "76", "lat": 49.471788, "lon": 1.08316, "tx": "145.6375", "rx": "145.0375", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "94.8 Hz", "loc": "JN09ML93XF", "alt": 153, "range": 35, "status": "Actif", "power": "60 W", "antenna": "5/8e", "resp": "F8CVB"}, {"id": "VHF-F1ZHK-145.7625", "band": "VHF", "call": "F1ZHK", "name": "NANGIS", "dept": "77", "lat": 48.551823, "lon": 3.015104, "tx": "145.7625", "rx": "145.1625", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "77.0 Hz", "loc": "JN18MN12TK", "alt": 127, "range": 35, "status": "Actif", "power": "50 W", "antenna": "Colinéaire", "resp": "F4DFJ"}, {"id": "VHF-F5ZNG-145.6250", "band": "VHF", "call": "F5ZNG", "name": "PROVINS", "dept": "77", "lat": 48.546788, "lon": 3.299132, "tx": "145.6250", "rx": "145.0250", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "77.0 Hz", "loc": "JN18PN51VF", "alt": 136, "range": 35, "status": "Actif", "power": "—", "antenna": "Colinéaire", "resp": "F4AJQ"}, {"id": "VHF-F5ZNN-145.6500", "band": "VHF", "call": "F5ZNN", "name": "S-REMY-LA-VANNE", "dept": "77", "lat": 48.821615, "lon": 3.246007, "tx": "145.6500", "rx": "430.6500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "77.0 Hz", "loc": "JN18OT97ME", "alt": 164, "range": 35, "status": "Actif", "power": "100 W", "antenna": "Colinéaire", "resp": "F6ICX"}, {"id": "VHF-F5ZNN-145.6500", "band": "VHF", "call": "F5ZNN", "name": "S-REMY-LA-VANNE", "dept": "77", "lat": 48.821615, "lon": 3.246007, "tx": "145.6500", "rx": "145.0500", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "77.0 Hz", "loc": "JN18OT97ME", "alt": 164, "range": 35, "status": "Actif", "power": "100 W", "antenna": "Colinéaire", "resp": "F6ICX"}, {"id": "VHF-F6ZEE-145.1000", "band": "VHF", "call": "F6ZEE", "name": "PONTAULT-COMBAULT", "dept": "77", "lat": 48.780642, "lon": 2.603299, "tx": "145.1000", "rx": "145.7000", "shift": "0,600 MHz", "mode": "FM (analogique)", "ctcss": "77.0 Hz", "loc": "JN18HS27JI", "alt": 98, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4JAK"}, {"id": "VHF-F5ZEQ-145.7500", "band": "VHF", "call": "F5ZEQ", "name": "LE MESNIL-LE-ROI", "dept": "78", "lat": 48.940538, "lon": 2.121354, "tx": "145.7500", "rx": "145.1500", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "192.8 Hz", "loc": "JN18BW45NR", "alt": 60, "range": 35, "status": "Actif", "power": "10 W", "antenna": "Colinéaire", "resp": "F6JIG"}, {"id": "VHF-F6ZFE-145.6875", "band": "VHF", "call": "F6ZFE", "name": "RAMBOUILLET", "dept": "78", "lat": 48.633767, "lon": 1.828646, "tx": "145.6875", "rx": "145.0875", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "103.5 Hz", "loc": "JN08VP92KC", "alt": 170, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4JKH"}, {"id": "VHF-F5ZZK-145.7625", "band": "VHF", "call": "F5ZZK", "name": "ST-MARTIN-DU-FOUI.", "dept": "79", "lat": 46.602517, "lon": -0.147396, "tx": "145.7625", "rx": "145.1625", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN96WO24HO", "alt": 270, "range": 44, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F6DZR"}, {"id": "VHF-F1ZRF-145.4625", "band": "VHF", "call": "F1ZRF", "name": "AMIENS", "dept": "80", "lat": 49.890365, "lon": 2.296007, "tx": "145.4625", "rx": "434.2125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19DV53MQ", "alt": 35, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F8FLK"}, {"id": "VHF-F5ZBH-145.7500", "band": "VHF", "call": "F5ZBH", "name": "POZIERES", "dept": "80", "lat": 50.043142, "lon": 2.732812, "tx": "145.7500", "rx": "145.1500", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JO10IB70WI", "alt": 156, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5PVK"}, {"id": "VHF-F5ZTP-145.7125", "band": "VHF", "call": "F5ZTP", "name": "BUIGNY ST MACLOU", "dept": "80", "lat": 50.13967, "lon": 1.825868, "tx": "145.7125", "rx": "145.1125", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "123.0 Hz", "loc": "JO00VD93CM", "alt": 61, "range": 35, "status": "Actif", "power": "25 W", "antenna": "Colinéaire", "resp": "F6BGR"}, {"id": "VHF-F5ZWL-145.4875", "band": "VHF", "call": "F5ZWL", "name": "FORT-MAHON-PLAGE", "dept": "80", "lat": 50.34349, "lon": 1.574479, "tx": "145.4875", "rx": "434.2125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JO00SI82WK", "alt": 12, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6HDX"}, {"id": "VHF-F5ZCL-145.7500", "band": "VHF", "call": "F5ZCL", "name": "ESCOUSSENS", "dept": "81", "lat": 43.467795, "lon": 2.252951, "tx": "145.7500", "rx": "145.1500", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "88.5 Hz", "loc": "JN13DL02IG", "alt": 958, "range": 78, "status": "Actif", "power": "20 W", "antenna": "Colinéaire", "resp": "F5FDR"}, {"id": "VHF-F1ZED-145.7750", "band": "VHF", "call": "F1ZED", "name": "MONTASTRUC", "dept": "82", "lat": 44.110503, "lon": 1.292882, "tx": "145.7750", "rx": "145.1750", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN04PC56DM", "alt": 205, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5MDF"}, {"id": "VHF-F1ZHI-145.6875", "band": "VHF", "call": "F1ZHI", "name": "AMPUS", "dept": "83", "lat": 43.594531, "lon": 6.348785, "tx": "145.6875", "rx": "145.0875", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "77.0 Hz", "loc": "JN33EO12UQ", "alt": 850, "range": 65, "status": "Actif", "power": "8 W", "antenna": "Ground plane", "resp": "F1VJT"}, {"id": "VHF-F5ZJD-145.4500", "band": "VHF", "call": "F5ZJD", "name": "LE PRADET", "dept": "83", "lat": 43.084983, "lon": 6.043576, "tx": "145.4500", "rx": "432.5250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN33AC50FJ", "alt": 223, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6OBD"}, {"id": "VHF-F5ZOO-145.6250", "band": "VHF", "call": "F5ZOO", "name": "SAINTE-MAXIME", "dept": "83", "lat": 43.371788, "lon": 6.608507, "tx": "145.6250", "rx": "145.0250", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "74.4 Hz", "loc": "JN33HI39AF", "alt": 526, "range": 52, "status": "Actif", "power": "25 W", "antenna": "X50", "resp": "F6FCE"}, {"id": "VHF-F5ZVD-145.7250", "band": "VHF", "call": "F5ZVD", "name": "LE REVEST-LES-EAUX", "dept": "83", "lat": 43.204253, "lon": 5.952951, "tx": "145.7250", "rx": "145.1250", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "74.4 Hz", "loc": "JN23XE49IA", "alt": 779, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6FCE"}, {"id": "VHF-F5ZXG-145.2250", "band": "VHF", "call": "F5ZXG", "name": "PONTEVES", "dept": "83", "lat": 43.536892, "lon": 6.077604, "tx": "145.2250", "rx": "432.5250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN33AM98HU", "alt": 813, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6OBD"}, {"id": "VHF-F5ZYJ-145.4750", "band": "VHF", "call": "F5ZYJ", "name": "LA SAINTE BAUME", "dept": "83", "lat": 43.316927, "lon": 5.71684, "tx": "145.4750", "rx": "432.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN23UH66AB", "alt": 1028, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5MDO"}, {"id": "VHF-F1ZGW-145.4500", "band": "VHF", "call": "F1ZGW", "name": "BEDOIN", "dept": "84", "lat": 44.173872, "lon": 5.277604, "tx": "145.4500", "rx": "431.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN24PE31HR", "alt": 1905, "range": 110, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1TH"}, {"id": "VHF-F1ZGX-144.4750", "band": "VHF", "call": "F1ZGX", "name": "AURIBEAU", "dept": "84", "lat": 43.815365, "lon": 5.467187, "tx": "144.4750", "rx": "433.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN23RT65BQ", "alt": 1125, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1TH"}, {"id": "VHF-F1ZMI-144.7000", "band": "VHF", "call": "F1ZMI", "name": "CASTELLET", "dept": "84", "lat": 43.815365, "lon": 5.467187, "tx": "144.7000", "rx": "432.5250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN23RT65BQ", "alt": 1125, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1TH"}, {"id": "VHF-F1ZVB-145.6500", "band": "VHF", "call": "F1ZVB", "name": "SUZETTE", "dept": "84", "lat": 44.179427, "lon": 5.057465, "tx": "145.6500", "rx": "145.0500", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN24ME63VB", "alt": 634, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4JRC"}, {"id": "VHF-F5ZCK-145.6875", "band": "VHF", "call": "F5ZCK", "name": "POITIERS", "dept": "86", "lat": 46.558941, "lon": 0.385243, "tx": "145.6875", "rx": "145.0875", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN06EN64FD", "alt": 132, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5AGO"}, {"id": "VHF-F1ZMA-145.4250", "band": "VHF", "call": "F1ZMA", "name": "PEYRAT-LE-CHATEAU", "dept": "87", "lat": 45.783594, "lon": 1.81059, "tx": "145.4250", "rx": "145.4250", "shift": "Simplex", "mode": "FM (analogique)", "ctcss": "88.5 Hz", "loc": "JN05VS78GB", "alt": 761, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4HOK"}, {"id": "VHF-F5ZOD-145.2125", "band": "VHF", "call": "F5ZOD", "name": "ST-LEGER-LA-MONT.", "dept": "87", "lat": 46.011545, "lon": 1.443229, "tx": "145.2125", "rx": "431.3500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN06RA32ES", "alt": 702, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6AHP"}, {"id": "VHF-F1ZBV-145.6625", "band": "VHF", "call": "F1ZBV", "name": "LE VALTIN", "dept": "88", "lat": 48.057205, "lon": 7.018924, "tx": "145.6625", "rx": "145.0625", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "118.8 Hz", "loc": "JN38MB23GR", "alt": 1250, "range": 92, "status": "Actif", "power": "50 W", "antenna": "Colinéaire", "resp": "F8DSN"}, {"id": "VHF-F1ZCT-145.7875", "band": "VHF", "call": "F1ZCT", "name": "CHITRY", "dept": "89", "lat": 47.756163, "lon": 3.723785, "tx": "145.7875", "rx": "145.1875", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN17US61UL", "alt": 342, "range": 44, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1AEA"}, {"id": "VHF-F5ZFQ-145.2625", "band": "VHF", "call": "F5ZFQ", "name": "BELFORT", "dept": "90", "lat": 47.819878, "lon": 6.841146, "tx": "145.2625", "rx": "430.1250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN37KT06WS", "alt": 1172, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6IOH"}, {"id": "VHF-F1ZVL-145.6375", "band": "VHF", "call": "F1ZVL", "name": "CHATENAY-MALABRY", "dept": "92", "lat": 48.776128, "lon": 2.278299, "tx": "145.6375", "rx": "145.0375", "shift": "-600 kHz", "mode": "FM (analogique)", "ctcss": "123.0 Hz", "loc": "JN18DS36JG", "alt": 93, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1IUQ"}, {"id": "VHF-F5ZSY-145.3250", "band": "VHF", "call": "F5ZSY", "name": "ISSY LES MOULINEAUX", "dept": "92", "lat": 48.822309, "lon": 2.252257, "tx": "145.3250", "rx": "430.3250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "71.9 Hz", "loc": "JN18DT07GI", "alt": 34, "range": 35, "status": "Actif", "power": "30 W", "antenna": "Colinéaire", "resp": "F5NKP"}, {"id": "VHF-F6ZAT-144.9000", "band": "VHF", "call": "F6ZAT", "name": "MONTROUGE", "dept": "92", "lat": 48.812934, "lon": 2.31059, "tx": "144.9000", "rx": "144.9000", "shift": "Simplex", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN18DT75GC", "alt": 77, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4ICM"}, {"id": "UHF-F1ZOH-430.2250", "band": "UHF", "call": "F1ZOH", "name": "CROZET", "dept": "01", "lat": 46.291406, "lon": 5.98316, "tx": "430.2250", "rx": "439.6250", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN26XG79XW", "alt": 1292, "range": 92, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F4VRS"}, {"id": "UHF-F1ZPY-430.1500", "band": "UHF", "call": "F1ZPY", "name": "APREMONT", "dept": "01", "lat": 46.203733, "lon": 5.650174, "tx": "430.1500", "rx": "439.5500", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN26TE88AV", "alt": 1035, "range": 78, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F1GTH"}, {"id": "UHF-F5ZDT-432.6500", "band": "UHF", "call": "F5ZDT", "name": "LEYSSARD", "dept": "01", "lat": 46.156684, "lon": 5.486632, "tx": "432.6500", "rx": "145.3875", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "1.5 Hz", "loc": "JN26RD87JO", "alt": 807, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5IDF"}, {"id": "UHF-F1ZJK-430.1375", "band": "UHF", "call": "F1ZJK", "name": "GUISE", "dept": "02", "lat": 49.907552, "lon": 3.647396, "tx": "430.1375", "rx": "439.5375", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN19TV77QT", "alt": 149, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4DVK"}, {"id": "UHF-F1ZRC-433.1000", "band": "UHF", "call": "F1ZRC", "name": "SAINT-QUENTIN", "dept": "02", "lat": 49.849566, "lon": 3.287326, "tx": "433.1000", "rx": "431.5000", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19PU43LV", "alt": 104, "range": 35, "status": "Actif", "power": "4 W", "antenna": "—", "resp": "F5TYN"}, {"id": "UHF-F1ZRE-430.2500", "band": "UHF", "call": "F1ZRE", "name": "SAINT-GOBAIN", "dept": "02", "lat": 49.57717, "lon": 3.431076, "tx": "430.2500", "rx": "431.8500", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN19RN18RM", "alt": 220, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F4DVK"}, {"id": "UHF-F5ZBC-430.0250", "band": "UHF", "call": "F5ZBC", "name": "SAINT-REMY-B.", "dept": "02", "lat": 49.251128, "lon": 3.297396, "tx": "430.0250", "rx": "439.4250", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN19PG50QG", "alt": 195, "range": 35, "status": "Actif", "power": "50 W", "antenna": "—", "resp": "F4DVK"}, {"id": "UHF-F5ZME-439.9500", "band": "UHF", "call": "F5ZME", "name": "SAINT-QUENTIN", "dept": "02", "lat": 49.835156, "lon": 3.30816, "tx": "439.9500", "rx": "430.5500", "shift": "-9,400 MHz", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN19PU60XK", "alt": 85, "range": 35, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F6HDV"}, {"id": "UHF-F1ZGF-432.4000", "band": "UHF", "call": "F1ZGF", "name": "CUSSET", "dept": "03", "lat": 46.148351, "lon": 3.515451, "tx": "432.4000", "rx": "145.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN16SD15UO", "alt": 480, "range": 52, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F1IBO"}, {"id": "UHF-F1ZXA-430.2250", "band": "UHF", "call": "F1ZXA", "name": "SAINT-ANGEL", "dept": "03", "lat": 46.347656, "lon": 2.677257, "tx": "430.2250", "rx": "439.6250", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN16II13GK", "alt": 389, "range": 52, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F4COT"}, {"id": "UHF-F1ZXM-430.1000", "band": "UHF", "call": "F1ZXM", "name": "RISOUL", "dept": "05", "lat": 44.610677, "lon": 6.613021, "tx": "430.1000", "rx": "431.7000", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN34HO36NN", "alt": 2374, "range": 110, "status": "Actif", "power": "50 W", "antenna": "—", "resp": "F4EGG"}, {"id": "UHF-F5ZAF-430.1250", "band": "UHF", "call": "F5ZAF", "name": "CERVI", "dept": "05", "lat": 44.890538, "lon": 6.711285, "tx": "430.1250", "rx": "431.7250", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN34IV53IR", "alt": 2420, "range": 110, "status": "Actif", "power": "35 W", "antenna": "—", "resp": "F6EIB"}, {"id": "UHF-F5ZHT-430.2500", "band": "UHF", "call": "F5ZHT", "name": "FOREST-ST-J.ULIEN", "dept": "05", "lat": 44.628733, "lon": 6.150868, "tx": "430.2500", "rx": "439.6500", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN34BP80CV", "alt": 1300, "range": 92, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F5HII"}, {"id": "UHF-F5ZNA-439.5500", "band": "UHF", "call": "F5ZNA", "name": "GAP", "dept": "05", "lat": 44.495052, "lon": 6.217535, "tx": "439.5500", "rx": "430.1500", "shift": "-9,400 MHz", "mode": "FM (analogique)", "ctcss": "3.5 Hz", "loc": "JN34CL68CT", "alt": 1734, "range": 92, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F5IDA"}, {"id": "UHF-F5ZNB-434.8500", "band": "UHF", "call": "F5ZNB", "name": "LE MONETIER", "dept": "05", "lat": 45.061372, "lon": 6.406424, "tx": "434.8500", "rx": "433.2500", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN35EB84SR", "alt": 2780, "range": 110, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F6EIB"}, {"id": "UHF-F1ZPU-430.2750", "band": "UHF", "call": "F1ZPU", "name": "EZE", "dept": "06", "lat": 43.726128, "lon": 7.32934, "tx": "430.2750", "rx": "431.8750", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN33PR94MG", "alt": 567, "range": 52, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F5SFU"}, {"id": "UHF-F5ZAZ-430.0750", "band": "UHF", "call": "F5ZAZ", "name": "ST-VALLIER-DE THIEY", "dept": "06", "lat": 43.694878, "lon": 6.897743, "tx": "430.0750", "rx": "431.6750", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN33KQ76RS", "alt": 1243, "range": 92, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F5SFU"}, {"id": "UHF-F5ZEU-432.6750", "band": "UHF", "call": "F5ZEU", "name": "ST-VALLIER-DE THIEY", "dept": "06", "lat": 43.694878, "lon": 6.897743, "tx": "432.6750", "rx": "431.0750", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN33KQ76RS", "alt": 1243, "range": 92, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F5SFU"}, {"id": "UHF-F5ZIG-430.3500", "band": "UHF", "call": "F5ZIG", "name": "SAINT-JEANNET", "dept": "06", "lat": 43.749392, "lon": 7.149479, "tx": "430.3500", "rx": "439.7500", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "8.5 Hz", "loc": "JN33NR79WU", "alt": 428, "range": 52, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5SFU"}, {"id": "UHF-F5ZUC-430.2000", "band": "UHF", "call": "F5ZUC", "name": "ANTIBES", "dept": "06", "lat": 43.564323, "lon": 7.132812, "tx": "430.2000", "rx": "145.2000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN33NN55WK", "alt": 77, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6FLC"}, {"id": "UHF-F5ZUC-430.2000", "band": "UHF", "call": "F5ZUC", "name": "ANTIBES", "dept": "06", "lat": 43.564323, "lon": 7.132812, "tx": "430.2000", "rx": "439.6000", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "8.5 Hz", "loc": "JN33NN55WK", "alt": 77, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6FLC"}, {"id": "UHF-F1ZQK-433.1000", "band": "UHF", "call": "F1ZQK", "name": "ST-ROMAIN-DE-LERPS", "dept": "07", "lat": 44.964149, "lon": 4.800868, "tx": "433.1000", "rx": "431.5000", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "3.0 Hz", "loc": "JN24JX61CJ", "alt": 628, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4IGC"}, {"id": "UHF-F5ZCJ-433.1250", "band": "UHF", "call": "F5ZCJ", "name": "ST-ROMAIN-DE-LERPS", "dept": "07", "lat": 44.964149, "lon": 4.800868, "tx": "433.1250", "rx": "145.2000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN24JX61CJ", "alt": 628, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5LUZ"}, {"id": "UHF-F5ZCJ-433.1250", "band": "UHF", "call": "F5ZCJ", "name": "ST-ROMAIN-DE-LERPS", "dept": "07", "lat": 44.964149, "lon": 4.800868, "tx": "433.1250", "rx": "431.5250", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN24JX61CJ", "alt": 628, "range": 65, "status": "Actif", "power": "40 W", "antenna": "—", "resp": "F5LUZ"}, {"id": "UHF-F1ZEK-432.5375", "band": "UHF", "call": "F1ZEK", "name": "MONTHERME", "dept": "08", "lat": 49.933594, "lon": 4.767188, "tx": "432.5375", "rx": "145.2500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "1.9 Hz", "loc": "JN29JW24BB", "alt": 457, "range": 52, "status": "Actif", "power": "50 W", "antenna": "—", "resp": "F4JCL"}, {"id": "UHF-F1ZXX-432.7750", "band": "UHF", "call": "F1ZXX", "name": "WARCQ", "dept": "08", "lat": 49.770052, "lon": 4.664757, "tx": "432.7750", "rx": "145.4125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN29HS94ST", "alt": 160, "range": 35, "status": "Actif", "power": "50 W", "antenna": "—", "resp": "F4FVX"}, {"id": "UHF-F5ZFT-432.5375", "band": "UHF", "call": "F5ZFT", "name": "SAINT-MENGES", "dept": "08", "lat": 49.759288, "lon": 4.940799, "tx": "432.5375", "rx": "145.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "1.9 Hz", "loc": "JN29LS22VF", "alt": 338, "range": 44, "status": "Actif", "power": "50 W", "antenna": "—", "resp": "F4JCL"}, {"id": "UHF-F1ZDB-430.2500", "band": "UHF", "call": "F1ZDB", "name": "FOIX", "dept": "09", "lat": 42.920226, "lon": 1.589757, "tx": "430.2500", "rx": "431.8500", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "8.8 Hz", "loc": "JN02TW00SU", "alt": 1189, "range": 78, "status": "Actif", "power": "150 W", "antenna": "—", "resp": "F6DEV"}, {"id": "UHF-F1ZKL-432.5375", "band": "UHF", "call": "F1ZKL", "name": "PRAYOLS", "dept": "09", "lat": 42.914323, "lon": 1.565451, "tx": "432.5375", "rx": "145.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "8.8 Hz", "loc": "JN02SV79UK", "alt": 1404, "range": 92, "status": "Actif", "power": "75 W", "antenna": "—", "resp": "F4IEE"}, {"id": "UHF-F1ZKL-432.5375", "band": "UHF", "call": "F1ZKL", "name": "PRAYOLS", "dept": "09", "lat": 42.914323, "lon": 1.565451, "tx": "432.5375", "rx": "145.4625", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "8.8 Hz", "loc": "JN02SV79UK", "alt": 1404, "range": 92, "status": "Actif", "power": "75 W", "antenna": "—", "resp": "F4IEE"}, {"id": "UHF-F1ZKL-432.5375", "band": "UHF", "call": "F1ZKL", "name": "PRAYOLS", "dept": "09", "lat": 42.914323, "lon": 1.565451, "tx": "432.5375", "rx": "145.4500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "8.8 Hz", "loc": "JN02SV79UK", "alt": 1404, "range": 92, "status": "Actif", "power": "75 W", "antenna": "—", "resp": "F4IEE"}, {"id": "UHF-F5ZWU-430.2000", "band": "UHF", "call": "F5ZWU", "name": "PRADES", "dept": "09", "lat": 42.755295, "lon": 1.862674, "tx": "430.2000", "rx": "431.8000", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "8.8 Hz", "loc": "JN02WS31MG", "alt": 1620, "range": 92, "status": "Actif", "power": "40 W", "antenna": "—", "resp": "F6GZM"}, {"id": "UHF-F5ZVR-432.5250", "band": "UHF", "call": "F5ZVR", "name": "MOUX", "dept": "11", "lat": 43.147656, "lon": 2.627951, "tx": "432.5250", "rx": "145.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "8.5 Hz", "loc": "JN13HD55IK", "alt": 600, "range": 65, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F4CEO"}, {"id": "UHF-F5ZZT-432.5250", "band": "UHF", "call": "F5ZZT", "name": "LE CLAT", "dept": "11", "lat": 42.790191, "lon": 2.181771, "tx": "432.5250", "rx": "145.4500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "3.0 Hz", "loc": "JN12CS19TP", "alt": 1275, "range": 92, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F4CEO"}, {"id": "UHF-F5ZBW-430.1500", "band": "UHF", "call": "F5ZBW", "name": "MILLAU", "dept": "12", "lat": 44.128733, "lon": 3.022743, "tx": "430.1500", "rx": "431.7500", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN14MD20RV", "alt": 735, "range": 65, "status": "Actif", "power": "30 W", "antenna": "—", "resp": "F4FEM"}, {"id": "UHF-F5ZAT-439.4250", "band": "UHF", "call": "F5ZAT", "name": "SIMIANE COLLONG.", "dept": "13", "lat": 43.383767, "lon": 5.426215, "tx": "439.4250", "rx": "430.0250", "shift": "-9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN23RJ12DC", "alt": 590, "range": 52, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6AST"}, {"id": "UHF-F5ZHW-430.2625", "band": "UHF", "call": "F5ZHW", "name": "ST MITRE LES REMP.", "dept": "13", "lat": 43.454601, "lon": 5.024479, "tx": "430.2625", "rx": "439.6625", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN23MK29WC", "alt": 120, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F6DHI"}, {"id": "UHF-F5ZMY-432.4750", "band": "UHF", "call": "F5ZMY", "name": "MIMET", "dept": "13", "lat": 43.407031, "lon": 5.512326, "tx": "432.4750", "rx": "145.4250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "1.9 Hz", "loc": "JN23SJ17LQ", "alt": 772, "range": 65, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F6HTG"}, {"id": "UHF-F5ZOF-430.3750", "band": "UHF", "call": "F5ZOF", "name": "ROQUEVAIRE", "dept": "13", "lat": 43.342274, "lon": 5.551215, "tx": "430.3750", "rx": "439.7750", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN23SI62DD", "alt": 724, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4CJN"}, {"id": "UHF-F5ZWC-430.0250", "band": "UHF", "call": "F5ZWC", "name": "JURQUES", "dept": "14", "lat": 49.007205, "lon": -0.763715, "tx": "430.0250", "rx": "431.6250", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN99OA81IR", "alt": 348, "range": 44, "status": "Actif", "power": "100 W", "antenna": "—", "resp": "F6BWW"}, {"id": "UHF-F1ZEW-430.0375", "band": "UHF", "call": "F1ZEW", "name": "BERNEUIL", "dept": "17", "lat": 45.661198, "lon": -0.612326, "tx": "430.0375", "rx": "431.6375", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN95QP68MQ", "alt": 68, "range": 35, "status": "Actif", "power": "60 W", "antenna": "—", "resp": "F1MMR"}, {"id": "UHF-F1ZNA-432.5250", "band": "UHF", "call": "F1ZNA", "name": "SAINTE-LHEURINE", "dept": "17", "lat": 45.532726, "lon": -0.359201, "tx": "432.5250", "rx": "145.4125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "1.5 Hz", "loc": "IN95TM67VU", "alt": 113, "range": 35, "status": "Actif", "power": "100 W", "antenna": "—", "resp": "F1MRO"}, {"id": "UHF-F1ZPC-439.4250", "band": "UHF", "call": "F1ZPC", "name": "CROIX-CHAPEAU", "dept": "17", "lat": 46.10651, "lon": -0.997049, "tx": "439.4250", "rx": "430.0250", "shift": "-9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN96MC05IN", "alt": 38, "range": 35, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F1SEN"}, {"id": "UHF-F5ZJG-431.0000", "band": "UHF", "call": "F5ZJG", "name": "COURPIGNAC", "dept": "17", "lat": 45.311719, "lon": -0.510243, "tx": "431.0000", "rx": "145.3000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN95RH84ST", "alt": 88, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5PON"}, {"id": "UHF-F5ZNE-430.4000", "band": "UHF", "call": "F5ZNE", "name": "LA ROCHELLE", "dept": "17", "lat": 46.160156, "lon": -1.180382, "tx": "430.4000", "rx": "439.8000", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN96JD88IK", "alt": 16, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F8FZC"}, {"id": "UHF-F5ZSE-430.6500", "band": "UHF", "call": "F5ZSE", "name": "SAINT-ROGATIEN", "dept": "17", "lat": 46.147309, "lon": -1.075868, "tx": "430.6500", "rx": "145.2625", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN96LD05VI", "alt": 22, "range": 35, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F5FNH"}, {"id": "UHF-F6ZBF-430.0250", "band": "UHF", "call": "F6ZBF", "name": "CIVRAY", "dept": "18", "lat": 46.978212, "lon": 2.197396, "tx": "430.0250", "rx": "439.4250", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN16CX34QS", "alt": 156, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4FAU"}, {"id": "UHF-F5ZED-431.4000", "band": "UHF", "call": "F5ZED", "name": "BRIVE-LA-GAILLARDE", "dept": "19", "lat": 45.145747, "lon": 1.521354, "tx": "431.4000", "rx": "145.4625", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN05SD24NX", "alt": 224, "range": 35, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F6CQU"}, {"id": "UHF-F5ZRZ-431.4000", "band": "UHF", "call": "F5ZRZ", "name": "BRIVE-LA-GAILLARDE", "dept": "19", "lat": 45.145747, "lon": 1.521354, "tx": "431.4000", "rx": "145.4125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN05SD24NX", "alt": 224, "range": 35, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F6CQU"}, {"id": "UHF-TK1ZAL-432.8125", "band": "UHF", "call": "TK1ZAL", "name": "RENNO", "dept": "20", "lat": 42.224045, "lon": 8.826215, "tx": "432.8125", "rx": "145.4125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN42JF93DS", "alt": 1230, "range": 92, "status": "Actif", "power": "—", "antenna": "—", "resp": "TK4NL"}, {"id": "UHF-TK1ZAM-432.4250", "band": "UHF", "call": "TK1ZAM", "name": "AJACCIO", "dept": "20", "lat": 41.920052, "lon": 8.794618, "tx": "432.4250", "rx": "145.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN41JW50IT", "alt": 12, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "TK4NL"}, {"id": "UHF-TK1ZAN-432.4750", "band": "UHF", "call": "TK1ZAN", "name": "COTI-CHIAVARI", "dept": "20", "lat": 41.76901, "lon": 8.772396, "tx": "432.4750", "rx": "145.4125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN41JS24QN", "alt": 625, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "TK4NL"}, {"id": "UHF-TK1ZAR-430.1750", "band": "UHF", "call": "TK1ZAR", "name": "CARATLAVONE", "dept": "20", "lat": 41.653038, "lon": 9.178646, "tx": "430.1750", "rx": "439.5750", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "8.5 Hz", "loc": "JN41OP16KR", "alt": 1068, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "TK1CX"}, {"id": "UHF-TK1ZCA-430.0375", "band": "UHF", "call": "TK1ZCA", "name": "VALLE-DI-CAMPOLORO", "dept": "20", "lat": 42.333594, "lon": 9.525868, "tx": "430.0375", "rx": "439.4375", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "8.5 Hz", "loc": "JN42SI30CB", "alt": 64, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "TK1CX"}, {"id": "UHF-TK1ZCS-430.1500", "band": "UHF", "call": "TK1ZCS", "name": "VILLE-DI-PIETRABUGNO", "dept": "20", "lat": 42.717969, "lon": 9.442535, "tx": "430.1500", "rx": "439.5500", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "8.5 Hz", "loc": "JN42RR32CH", "alt": 337, "range": 44, "status": "Actif", "power": "—", "antenna": "—", "resp": "TK1CX"}, {"id": "UHF-TK5ZAO-430.9125", "band": "UHF", "call": "TK5ZAO", "name": "PATRIMONIO", "dept": "20", "lat": 42.695052, "lon": 9.400521, "tx": "430.9125", "rx": "145.4125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN42QQ86BT", "alt": 960, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "TK5AP"}, {"id": "UHF-TK5ZCG-430.1500", "band": "UHF", "call": "TK5ZCG", "name": "COTI-CHIAVARI", "dept": "20", "lat": 41.769184, "lon": 8.772396, "tx": "430.1500", "rx": "439.5500", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "8.5 Hz", "loc": "JN41JS24QO", "alt": 625, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "TK5EP"}, {"id": "UHF-F5ZIS-432.6500", "band": "UHF", "call": "F5ZIS", "name": "MATIGNON", "dept": "22", "lat": 48.607899, "lon": -2.276215, "tx": "432.6500", "rx": "145.2375", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "1.9 Hz", "loc": "IN88UO65UV", "alt": 55, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F6HRP"}, {"id": "UHF-F5ZIT-432.6500", "band": "UHF", "call": "F5ZIT", "name": "PERROS-GUIREC", "dept": "22", "lat": 48.801649, "lon": -3.474826, "tx": "432.6500", "rx": "145.2250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "1.9 Hz", "loc": "IN88GT32AJ", "alt": 82, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F6HRP"}, {"id": "UHF-F5ZIU-432.6500", "band": "UHF", "call": "F5ZIU", "name": "LA HARMOYE", "dept": "22", "lat": 48.364323, "lon": -3.009896, "tx": "432.6500", "rx": "145.4625", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "1.9 Hz", "loc": "IN88LI87TK", "alt": 318, "range": 44, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F6HRP"}, {"id": "UHF-F5ZIV-432.6500", "band": "UHF", "call": "F5ZIV", "name": "SAINT-BRIEUC", "dept": "22", "lat": 48.516406, "lon": -2.799132, "tx": "432.6500", "rx": "145.4875", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "1.9 Hz", "loc": "IN88OM43CW", "alt": 119, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F6HRP"}, {"id": "UHF-F5ZJR-432.6500", "band": "UHF", "call": "F5ZJR", "name": "PLESSALA", "dept": "22", "lat": 48.322309, "lon": -2.583854, "tx": "432.6500", "rx": "145.2875", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "1.9 Hz", "loc": "IN88QH97WI", "alt": 339, "range": 44, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F6HRP"}, {"id": "UHF-F6ZDB-430.4500", "band": "UHF", "call": "F6ZDB", "name": "AUBUSSON", "dept": "23", "lat": 45.949219, "lon": 2.165451, "tx": "430.4500", "rx": "439.8500", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN15BW97UT", "alt": 550, "range": 52, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1UJT"}, {"id": "UHF-F5ZGW-432.9000", "band": "UHF", "call": "F5ZGW", "name": "SAINT SAUVEUR", "dept": "24", "lat": 44.87908, "lon": 0.589062, "tx": "432.9000", "rx": "431.3000", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN04HV00QX", "alt": 111, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4DPA"}, {"id": "UHF-F5ZKG-431.3500", "band": "UHF", "call": "F5ZKG", "name": "SARLAT-LA-CANEDA", "dept": "24", "lat": 44.878906, "lon": 1.248785, "tx": "431.3500", "rx": "144.8750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN04OV90UW", "alt": 279, "range": 44, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F5FS"}, {"id": "UHF-F5ZKH-432.5500", "band": "UHF", "call": "F5ZKH", "name": "SARLAT-LA-CANEDA", "dept": "24", "lat": 44.924219, "lon": 1.198437, "tx": "432.5500", "rx": "144.6750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN04OW31TT", "alt": 316, "range": 44, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F5FS"}, {"id": "UHF-F5ZKI-432.5500", "band": "UHF", "call": "F5ZKI", "name": "THIVIERS", "dept": "24", "lat": 45.411892, "lon": 0.909201, "tx": "432.5500", "rx": "144.7750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN05KJ98CU", "alt": 293, "range": 44, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F5FS"}, {"id": "UHF-F5ZKJ-432.5500", "band": "UHF", "call": "F5ZKJ", "name": "MONBAZILLAC", "dept": "24", "lat": 44.790885, "lon": 0.498785, "tx": "432.5500", "rx": "144.5500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN04FS99UT", "alt": 176, "range": 35, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F5FS"}, {"id": "UHF-F5ZKK-432.5500", "band": "UHF", "call": "F5ZKK", "name": "LA CHAPELLE-GON.", "dept": "24", "lat": 45.233941, "lon": 0.614757, "tx": "432.5500", "rx": "144.7250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN05HF36SD", "alt": 234, "range": 35, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F5FS"}, {"id": "UHF-F5ZSJ-430.2000", "band": "UHF", "call": "F5ZSJ", "name": "METABIEF", "dept": "25", "lat": 46.750781, "lon": 6.35191, "tx": "430.2000", "rx": "439.6000", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN36ES20FE", "alt": 1412, "range": 92, "status": "Actif", "power": "60 W", "antenna": "—", "resp": "F5AOD"}, {"id": "UHF-F5ZDU-430.1750", "band": "UHF", "call": "F5ZDU", "name": "LE POET LAVAL", "dept": "26", "lat": 44.501649, "lon": 5.000174, "tx": "430.1750", "rx": "431.7750", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "4.8 Hz", "loc": "JN24MM00AJ", "alt": 900, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5LGJ"}, {"id": "UHF-F5ZOK-430.1125", "band": "UHF", "call": "F5ZOK", "name": "MALATAVERNE", "dept": "26", "lat": 44.462587, "lon": 4.732813, "tx": "430.1125", "rx": "439.5125", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN24IL71WA", "alt": 340, "range": 44, "status": "Actif", "power": "5 W", "antenna": "—", "resp": "F5IOG (SK)"}, {"id": "UHF-F6ZFA-431.5250", "band": "UHF", "call": "F6ZFA", "name": "VERNON", "dept": "27", "lat": 49.106858, "lon": 1.502257, "tx": "431.5250", "rx": "145.3625", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "4.8 Hz", "loc": "JN09SC05GP", "alt": 127, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1HDQ"}, {"id": "UHF-F6ZFB-431.5250", "band": "UHF", "call": "F6ZFB", "name": "SAINT-AUBIN-SUR-GAILLON", "dept": "27", "lat": 49.142622, "lon": 1.327604, "tx": "431.5250", "rx": "145.2125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "4.8 Hz", "loc": "JN09PD94HF", "alt": 136, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4HMJ"}, {"id": "UHF-F5ZSQ-430.2750", "band": "UHF", "call": "F5ZSQ", "name": "BONNEVAL", "dept": "28", "lat": 48.17474, "lon": 1.365104, "tx": "430.2750", "rx": "431.8750", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "8.5 Hz", "loc": "JN08QE31TW", "alt": 161, "range": 35, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F4GVL"}, {"id": "UHF-F1ZGS-431.4250", "band": "UHF", "call": "F1ZGS", "name": "PLOUHINEC", "dept": "29", "lat": 48.018142, "lon": -4.481424, "tx": "431.4250", "rx": "145.2625", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "1.9 Hz", "loc": "IN78SA24FI", "alt": 101, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F1EVF"}, {"id": "UHF-F5ZDV-438.7000", "band": "UHF", "call": "F5ZDV", "name": "MORLAIX", "dept": "29", "lat": 48.569878, "lon": -3.830382, "tx": "438.7000", "rx": "145.2625", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "1.9 Hz", "loc": "IN88CN06IS", "alt": 85, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F5LEB"}, {"id": "UHF-F5ZZL-431.3750", "band": "UHF", "call": "F5ZZL", "name": "CAST", "dept": "29", "lat": 48.160851, "lon": -4.083854, "tx": "431.3750", "rx": "145.2625", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "1.9 Hz", "loc": "IN78WD98WO", "alt": 251, "range": 44, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F5JGS"}, {"id": "UHF-F1ZOS-430.0750", "band": "UHF", "call": "F1ZOS", "name": "ALES", "dept": "30", "lat": 44.116233, "lon": 4.059896, "tx": "430.0750", "rx": "431.6750", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN24AC77EV", "alt": 345, "range": 44, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1DKP"}, {"id": "UHF-F1ZUT-434.6250", "band": "UHF", "call": "F1ZUT", "name": "BROUZET-LES-ALES", "dept": "30", "lat": 44.132552, "lon": 4.28559, "tx": "434.6250", "rx": "144.6250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN24DD41GT", "alt": 626, "range": 65, "status": "Actif", "power": "50 W", "antenna": "—", "resp": "F4HTT"}, {"id": "UHF-F5ZOR-431.2500", "band": "UHF", "call": "F5ZOR", "name": "BEZOUCE", "dept": "30", "lat": 43.889323, "lon": 4.490799, "tx": "431.2500", "rx": "145.2500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN23FV83VK", "alt": 130, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5IHN"}, {"id": "UHF-F1ZXW-433.5250", "band": "UHF", "call": "F1ZXW", "name": "SAINT-PALAIS", "dept": "33", "lat": 45.301823, "lon": -0.583854, "tx": "433.5250", "rx": "145.3625", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "2.5 Hz", "loc": "IN95QH92WK", "alt": 63, "range": 35, "status": "Actif", "power": "5 W", "antenna": "—", "resp": "F4NYC"}, {"id": "UHF-F5ZAQ-433.3750", "band": "UHF", "call": "F5ZAQ", "name": "CAPIAN", "dept": "33", "lat": 44.710851, "lon": -0.299132, "tx": "433.3750", "rx": "434.9750", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN94UR40CO", "alt": 101, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F5OZF"}, {"id": "UHF-F5ZFW-433.5250", "band": "UHF", "call": "F5ZFW", "name": "LA TESTE-DE-BUCH", "dept": "33", "lat": 44.621788, "lon": -1.149132, "tx": "433.5250", "rx": "145.2250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN94KO29CF", "alt": 6, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6LIA"}, {"id": "UHF-F5ZJY-432.5500", "band": "UHF", "call": "F5ZJY", "name": "LE BARP", "dept": "33", "lat": 44.657899, "lon": -0.807465, "tx": "432.5500", "rx": "145.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN94OP37CV", "alt": 55, "range": 35, "status": "Actif", "power": "50 W", "antenna": "—", "resp": "F6DHU"}, {"id": "UHF-F5ZJZ-432.5250", "band": "UHF", "call": "F5ZJZ", "name": "LISTRAC-MEDOC", "dept": "33", "lat": 45.075087, "lon": -0.822743, "tx": "432.5250", "rx": "145.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN95OB18GA", "alt": 47, "range": 35, "status": "Actif", "power": "50 W", "antenna": "—", "resp": "F6DHU"}, {"id": "UHF-F5ZKA-432.5750", "band": "UHF", "call": "F5ZKA", "name": "BORDEAUX", "dept": "33", "lat": 44.83724, "lon": -0.586632, "tx": "432.5750", "rx": "145.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN94QU90OW", "alt": 20, "range": 35, "status": "Actif", "power": "40 W", "antenna": "—", "resp": "F6DHU"}, {"id": "UHF-F5ZKB-432.5000", "band": "UHF", "call": "F5ZKB", "name": "PESSAC", "dept": "33", "lat": 44.799913, "lon": -0.613715, "tx": "432.5000", "rx": "145.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN94QT61IX", "alt": 41, "range": 35, "status": "Actif", "power": "40 W", "antenna": "—", "resp": "F6CBC"}, {"id": "UHF-F5ZRG-434.8500", "band": "UHF", "call": "F5ZRG", "name": "SAINT-AIGNAN", "dept": "33", "lat": 44.945226, "lon": -0.305035, "tx": "434.8500", "rx": "433.2500", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN94UW36JU", "alt": 77, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6DBP"}, {"id": "UHF-F1ZSF-431.3000", "band": "UHF", "call": "F1ZSF", "name": "ST-ANDRE-DE-BUEGES", "dept": "34", "lat": 43.871615, "lon": 3.643229, "tx": "431.3000", "rx": "144.5125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN13TU79EE", "alt": 930, "range": 78, "status": "Actif", "power": "5 W", "antenna": "—", "resp": "F4DVR"}, {"id": "UHF-F5ZDX-430.1250", "band": "UHF", "call": "F5ZDX", "name": "ST-ANDRE-DE-BUEGES", "dept": "34", "lat": 43.871615, "lon": 3.643229, "tx": "430.1250", "rx": "431.7250", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN13TU79EE", "alt": 930, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5PRO"}, {"id": "UHF-F5ZGH-433.4750", "band": "UHF", "call": "F5ZGH", "name": "ST-ANDRE-DE-BUEGES", "dept": "34", "lat": 43.871615, "lon": 3.643229, "tx": "433.4750", "rx": "145.2125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN13TU79EE", "alt": 930, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5LMB"}, {"id": "UHF-F5ZIB-433.4500", "band": "UHF", "call": "F5ZIB", "name": "ST-ANDRE-DE-BUEGES", "dept": "34", "lat": 43.871615, "lon": 3.643229, "tx": "433.4500", "rx": "145.6875", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN13TU79EE", "alt": 930, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5PRO"}, {"id": "UHF-F5ZWK-430.3250", "band": "UHF", "call": "F5ZWK", "name": "CASTELNAU-LE-LEZ", "dept": "34", "lat": 43.645573, "lon": 3.915451, "tx": "430.3250", "rx": "439.7250", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN13WP94UW", "alt": 72, "range": 35, "status": "Actif", "power": "7 W", "antenna": "—", "resp": "F5LMB"}, {"id": "UHF-F5ZEB-438.6750", "band": "UHF", "call": "F5ZEB", "name": "RENNES", "dept": "35", "lat": 48.119705, "lon": -1.641493, "tx": "438.6750", "rx": "431.0750", "shift": "-7,600 MHz", "mode": "FM (analogique)", "ctcss": "1.9 Hz", "loc": "IN98EC38AR", "alt": 38, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5SDH"}, {"id": "UHF-F5ZUQ-430.1500", "band": "UHF", "call": "F5ZUQ", "name": "PALLUAU-SUR-INDRE", "dept": "36", "lat": 46.965538, "lon": 1.311285, "tx": "430.1500", "rx": "431.7500", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN06PX71IR", "alt": 188, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F4IGI"}, {"id": "UHF-F5ZXW-431.0875", "band": "UHF", "call": "F5ZXW", "name": "CELON", "dept": "36", "lat": 46.546615, "lon": 1.505035, "tx": "431.0875", "rx": "145.2875", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "6.5 Hz", "loc": "JN06SN01OE", "alt": 232, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F5EWV"}, {"id": "UHF-F5ZUZ-430.3375", "band": "UHF", "call": "F5ZUZ", "name": "SAINT-EPAIN", "dept": "37", "lat": 47.142969, "lon": 0.555035, "tx": "430.3375", "rx": "439.7375", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "3.0 Hz", "loc": "JN07GD64OH", "alt": 91, "range": 35, "status": "Actif", "power": "18 W", "antenna": "—", "resp": "F1PJT"}, {"id": "UHF-F1ZCR-431.9250", "band": "UHF", "call": "F1ZCR", "name": "CHAMROUSSE", "dept": "38", "lat": 45.125955, "lon": 5.873437, "tx": "431.9250", "rx": "430.3250", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN25WD40TF", "alt": 1736, "range": 92, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5LGJ"}, {"id": "UHF-F1ZDC-433.0250", "band": "UHF", "call": "F1ZDC", "name": "ECHIROLLES", "dept": "38", "lat": 45.144531, "lon": 5.700174, "tx": "433.0250", "rx": "431.4250", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN25UD44AQ", "alt": 218, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F5LGJ"}, {"id": "UHF-F1ZFX-432.5500", "band": "UHF", "call": "F1ZFX", "name": "ST NIZIER DU MOUCH.", "dept": "38", "lat": 45.147656, "lon": 5.63941, "tx": "432.5500", "rx": "145.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN25TD65RK", "alt": 1901, "range": 110, "status": "Actif", "power": "5 W", "antenna": "—", "resp": "F1LVT"}, {"id": "UHF-F1ZIC-432.5500", "band": "UHF", "call": "F1ZIC", "name": "VILLARD-ST-CHRIST.", "dept": "38", "lat": 45.000434, "lon": 5.832118, "tx": "432.5500", "rx": "144.9500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "8.5 Hz", "loc": "JN25VA90UC", "alt": 2120, "range": 110, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1GFB"}, {"id": "UHF-F1ZTH-431.2750", "band": "UHF", "call": "F1ZTH", "name": "BOURGOIN-JALLIEU", "dept": "38", "lat": 45.599913, "lon": 5.284201, "tx": "431.2750", "rx": "50.5375", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN25PO43CX", "alt": 338, "range": 44, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4IJC"}, {"id": "UHF-F1ZWY-439.5500", "band": "UHF", "call": "F1ZWY", "name": "SAINT MAXIMIN", "dept": "38", "lat": 45.437934, "lon": 6.056076, "tx": "439.5500", "rx": "430.1500", "shift": "-9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN35AK65RC", "alt": 434, "range": 52, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F1PGQ"}, {"id": "UHF-F1ZCA-430.3000", "band": "UHF", "call": "F1ZCA", "name": "SAINT-THIEBAUD", "dept": "39", "lat": 46.972135, "lon": 5.886632, "tx": "430.3000", "rx": "431.9000", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN26WX63JH", "alt": 846, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5AOD"}, {"id": "UHF-F5ZNS-430.6500", "band": "UHF", "call": "F5ZNS", "name": "ROCHEFORT-SUR-NEN.", "dept": "39", "lat": 47.134462, "lon": 5.552257, "tx": "430.6500", "rx": "144.6500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN27SD62GG", "alt": 225, "range": 35, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F5GIP"}, {"id": "UHF-F6ZAW-433.5375", "band": "UHF", "call": "F6ZAW", "name": "VINEUIL", "dept": "41", "lat": 47.588455, "lon": 1.374826, "tx": "433.5375", "rx": "145.5750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "1.3 Hz", "loc": "JN07QO41XF", "alt": 79, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1RRJ"}, {"id": "UHF-F1ZAD-432.5375", "band": "UHF", "call": "F1ZAD", "name": "SAINT-BONNET-LE-CH", "dept": "42", "lat": 45.430469, "lon": 4.064757, "tx": "432.5375", "rx": "145.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "3.0 Hz", "loc": "JN25AK73SH", "alt": 878, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1BTI"}, {"id": "UHF-F1ZTA-439.5250", "band": "UHF", "call": "F1ZTA", "name": "VERANNE", "dept": "42", "lat": 45.389149, "lon": 4.603993, "tx": "439.5250", "rx": "144.7750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN25HJ23LJ", "alt": 1387, "range": 92, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6EAJ"}, {"id": "UHF-F1ZZJ-430.5250", "band": "UHF", "call": "F1ZZJ", "name": "PELUSSIN", "dept": "42", "lat": 45.419184, "lon": 4.686979, "tx": "430.5250", "rx": "439.9250", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN25IK20KO", "alt": 395, "range": 52, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F4JKB"}, {"id": "UHF-F5ZBR-430.0750", "band": "UHF", "call": "F5ZBR", "name": "SAINT-ETIENNE", "dept": "42", "lat": 45.430122, "lon": 4.365799, "tx": "430.0750", "rx": "431.6750", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN25EK33VF", "alt": 695, "range": 65, "status": "Actif", "power": "60 W", "antenna": "—", "resp": "F5LTP"}, {"id": "UHF-F1ZTL-439.7125", "band": "UHF", "call": "F1ZTL", "name": "LES ESTABLES", "dept": "43", "lat": 44.917448, "lon": 4.153299, "tx": "439.7125", "rx": "430.3125", "shift": "-9,400 MHz", "mode": "FM (analogique)", "ctcss": "3.0 Hz", "loc": "JN24BW80JE", "alt": 1691, "range": 92, "status": "Actif", "power": "30 W", "antenna": "—", "resp": "F1HAW"}, {"id": "UHF-F1ZWV-439.5500", "band": "UHF", "call": "F1ZWV", "name": "SAINT HERBLAIN", "dept": "44", "lat": 47.211372, "lon": -1.624132, "tx": "439.5500", "rx": "144.5250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN97EF50CR", "alt": 40, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4EZC"}, {"id": "UHF-F5ZEM-430.0500", "band": "UHF", "call": "F5ZEM", "name": "NANTES", "dept": "44", "lat": 47.240538, "lon": -1.542535, "tx": "430.0500", "rx": "439.4500", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "3.5 Hz", "loc": "IN97FF47VR", "alt": 26, "range": 35, "status": "Actif", "power": "100 W", "antenna": "—", "resp": "F3KT"}, {"id": "UHF-F5ZJH-430.4250", "band": "UHF", "call": "F5ZJH", "name": "CARQUEFOU", "dept": "44", "lat": 47.278559, "lon": -1.480729, "tx": "430.4250", "rx": "439.8250", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN97GG26HU", "alt": 34, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5BCB"}, {"id": "UHF-F1ZFY-433.3000", "band": "UHF", "call": "F1ZFY", "name": "ORLEANS", "dept": "45", "lat": 47.91276, "lon": 1.906424, "tx": "433.3000", "rx": "434.9000", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN07WV89SB", "alt": 170, "range": 35, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F1BZG"}, {"id": "UHF-F5ZAP-430.3750", "band": "UHF", "call": "F5ZAP", "name": "EGRY", "dept": "45", "lat": 48.090885, "lon": 2.447049, "tx": "430.3750", "rx": "439.7750", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "3.0 Hz", "loc": "JN18FC31PT", "alt": 87, "range": 35, "status": "Actif", "power": "30 W", "antenna": "—", "resp": "F4HKP"}, {"id": "UHF-F1ZFU-433.0500", "band": "UHF", "call": "F1ZFU", "name": "ESPEYROUX", "dept": "46", "lat": 44.773177, "lon": 1.93559, "tx": "433.0500", "rx": "431.4500", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN04XS25GN", "alt": 532, "range": 52, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4CEQ"}, {"id": "UHF-F6ZZY-439.9750", "band": "UHF", "call": "F6ZZY", "name": "SOULAIRE-ET-BOURG", "dept": "49", "lat": 47.578385, "lon": -0.564757, "tx": "439.9750", "rx": "430.5750", "shift": "-9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN97RN28FT", "alt": 55, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4HUX"}, {"id": "UHF-F1ZBL-431.2500", "band": "UHF", "call": "F1ZBL", "name": "EQUEURDREVILLE-HA.", "dept": "50", "lat": 49.641753, "lon": -1.657465, "tx": "431.2500", "rx": "145.2500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN99EP14CA", "alt": 58, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4RTE"}, {"id": "UHF-F1ZOV-430.3750", "band": "UHF", "call": "F1ZOV", "name": "EQUEURDREVILLE-HA.", "dept": "50", "lat": 49.641753, "lon": -1.657465, "tx": "430.3750", "rx": "431.9750", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN99EP14CA", "alt": 58, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1ULN"}, {"id": "UHF-F5ZBD-430.1750", "band": "UHF", "call": "F5ZBD", "name": "MAILLY-CHAMPAGNE", "dept": "51", "lat": 49.150087, "lon": 4.111632, "tx": "430.1750", "rx": "431.7750", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN29BD36JA", "alt": 222, "range": 35, "status": "Actif", "power": "200 W", "antenna": "—", "resp": "F6AJM"}, {"id": "UHF-F5ZHA-432.5750", "band": "UHF", "call": "F5ZHA", "name": "LAVAL", "dept": "53", "lat": 48.069531, "lon": -0.766146, "tx": "432.5750", "rx": "145.4675", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN98OB86BQ", "alt": 55, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5BUF"}, {"id": "UHF-F1ZHQ-439.2000", "band": "UHF", "call": "F1ZHQ", "name": "MAXEVILLE", "dept": "54", "lat": 48.700781, "lon": 6.130382, "tx": "439.2000", "rx": "431.6000", "shift": "-7,600 MHz", "mode": "FM (analogique)", "ctcss": "8.5 Hz", "loc": "JN38BQ58PE", "alt": 350, "range": 52, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4GEN"}, {"id": "UHF-F5ZDI-430.0500", "band": "UHF", "call": "F5ZDI", "name": "COSNES-ET-ROMAIN", "dept": "54", "lat": 49.528212, "lon": 5.748785, "tx": "430.0500", "rx": "431.6500", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN29UM96US", "alt": 397, "range": 52, "status": "Actif", "power": "150 W", "antenna": "—", "resp": "F4IUC"}, {"id": "UHF-F5ZRP-430.3250", "band": "UHF", "call": "F5ZRP", "name": "VITRIMONT", "dept": "54", "lat": 48.608594, "lon": 6.434549, "tx": "430.3250", "rx": "431.9250", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN38FO26DB", "alt": 334, "range": 44, "status": "Actif", "power": "30 W", "antenna": "—", "resp": "F1DND"}, {"id": "UHF-F5ZTY-431.9500", "band": "UHF", "call": "F5ZTY", "name": "TOUL", "dept": "54", "lat": 48.690191, "lon": 5.880382, "tx": "431.9500", "rx": "430.3500", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN28WQ55PP", "alt": 381, "range": 52, "status": "Actif", "power": "11 W", "antenna": "—", "resp": "F6BCD"}, {"id": "UHF-F1ZGN-432.5375", "band": "UHF", "call": "F1ZGN", "name": "SOMMEDIEUE", "dept": "55", "lat": 49.12474, "lon": 5.480729, "tx": "432.5375", "rx": "145.4250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN29RC79QW", "alt": 389, "range": 52, "status": "Actif", "power": "35 W", "antenna": "—", "resp": "F1SNL"}, {"id": "UHF-F1ZGP-432.5375", "band": "UHF", "call": "F1ZGP", "name": "BAR-LE-DUC", "dept": "55", "lat": 48.763628, "lon": 5.156076, "tx": "432.5375", "rx": "145.2875", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN28NS83RG", "alt": 274, "range": 44, "status": "Actif", "power": "35 W", "antenna": "—", "resp": "F1SNL"}, {"id": "UHF-F5ZDJ-430.2750", "band": "UHF", "call": "F5ZDJ", "name": "VERDUN", "dept": "55", "lat": 49.152517, "lon": 5.24809, "tx": "430.2750", "rx": "431.8750", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN29OD96SO", "alt": 345, "range": 44, "status": "Actif", "power": "35 W", "antenna": "—", "resp": "F6DPR"}, {"id": "UHF-F1ZBZ-431.2000", "band": "UHF", "call": "F1ZBZ", "name": "LORIENT", "dept": "56", "lat": 47.748524, "lon": -3.367535, "tx": "431.2000", "rx": "431.2000", "shift": "Simplex", "mode": "FM (analogique)", "ctcss": "1 750.0 Hz", "loc": "IN87HR59VP", "alt": 21, "range": 35, "status": "Actif", "power": "5 W", "antenna": "—", "resp": "F4EYR"}, {"id": "UHF-F1ZBZ-431.2000", "band": "UHF", "call": "F1ZBZ", "name": "LORIENT", "dept": "56", "lat": 47.748524, "lon": -3.367535, "tx": "431.2000", "rx": "145.6250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN87HR59VP", "alt": 21, "range": 35, "status": "Actif", "power": "5 W", "antenna": "—", "resp": "F4EYR"}, {"id": "UHF-F1ZBZ-431.2000", "band": "UHF", "call": "F1ZBZ", "name": "LORIENT", "dept": "56", "lat": 47.748524, "lon": -3.367535, "tx": "431.2000", "rx": "145.7375", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN87HR59VP", "alt": 21, "range": 35, "status": "Actif", "power": "5 W", "antenna": "—", "resp": "F4EYR"}, {"id": "UHF-F1ZMU-430.3250", "band": "UHF", "call": "F1ZMU", "name": "SAINT-NOLFF", "dept": "56", "lat": 47.714844, "lon": -2.647743, "tx": "430.3250", "rx": "439.7250", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN87QR21GN", "alt": 142, "range": 35, "status": "Actif", "power": "50 W", "antenna": "—", "resp": "F1BWT"}, {"id": "UHF-F1ZFL-430.1250", "band": "UHF", "call": "F1ZFL", "name": "ERCHING", "dept": "57", "lat": 49.105122, "lon": 7.246007, "tx": "430.1250", "rx": "431.7250", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN39OC95MF", "alt": 388, "range": 52, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5PPG"}, {"id": "UHF-F1ZJS-439.1250", "band": "UHF", "call": "F1ZJS", "name": "TROMBORN", "dept": "57", "lat": 49.255122, "lon": 6.587326, "tx": "439.1250", "rx": "431.5250", "shift": "-7,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN39HG01LF", "alt": 368, "range": 52, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1NGP"}, {"id": "UHF-F5ZCC-430.1500", "band": "UHF", "call": "F5ZCC", "name": "THEDING", "dept": "57", "lat": 49.128212, "lon": 6.892882, "tx": "430.1500", "rx": "431.7500", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN39KD70DS", "alt": 307, "range": 44, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1ULQ"}, {"id": "UHF-F5ZDH-439.1000", "band": "UHF", "call": "F5ZDH", "name": "THIONVILLE", "dept": "57", "lat": 49.375434, "lon": 6.131424, "tx": "439.1000", "rx": "145.2250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN39BJ50SC", "alt": 320, "range": 44, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6HJC"}, {"id": "UHF-F5ZDH-439.1000", "band": "UHF", "call": "F5ZDH", "name": "THIONVILLE", "dept": "57", "lat": 49.375434, "lon": 6.131424, "tx": "439.1000", "rx": "431.5000", "shift": "-7,600 MHz", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN39BJ50SC", "alt": 320, "range": 44, "status": "Actif", "power": "50 W", "antenna": "—", "resp": "F6HJC"}, {"id": "UHF-F5ZVA-431.2500", "band": "UHF", "call": "F5ZVA", "name": "VILLAPOURCON", "dept": "58", "lat": 46.970573, "lon": 3.975521, "tx": "431.2500", "rx": "145.2500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN16XX72BW", "alt": 811, "range": 65, "status": "Actif", "power": "50 W", "antenna": "—", "resp": "F5UNH"}, {"id": "UHF-F5ZXZ-431.1000", "band": "UHF", "call": "F5ZXZ", "name": "COSNE-COURS-S-L", "dept": "58", "lat": 47.437587, "lon": 2.99184, "tx": "431.1000", "rx": "145.2125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN17LK95AA", "alt": 245, "range": 35, "status": "Actif", "power": "50 W", "antenna": "—", "resp": "F5UNH"}, {"id": "UHF-F1ZFC-432.6000", "band": "UHF", "call": "F1ZFC", "name": "TROUSSURES", "dept": "60", "lat": 49.376302, "lon": 1.951215, "tx": "432.6000", "rx": "144.7750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN09XJ40DH", "alt": 228, "range": 35, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F1PRY"}, {"id": "UHF-F1ZHS-432.6000", "band": "UHF", "call": "F1ZHS", "name": "TILLE", "dept": "60", "lat": 49.451823, "lon": 2.103646, "tx": "432.6000", "rx": "145.4500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19BK28KK", "alt": 102, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F1DLZ"}, {"id": "UHF-F1ZRJ-432.6000", "band": "UHF", "call": "F1ZRJ", "name": "LARBROYE", "dept": "60", "lat": 49.576128, "lon": 2.96059, "tx": "432.6000", "rx": "145.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19LN58GG", "alt": 145, "range": 35, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F1PRY"}, {"id": "UHF-F1ZRK-432.6000", "band": "UHF", "call": "F1ZRK", "name": "CREVECOEUR-LE-GRAND", "dept": "60", "lat": 49.605816, "lon": 2.07309, "tx": "432.6000", "rx": "144.8500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19AO85SJ", "alt": 179, "range": 35, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F1PRY"}, {"id": "UHF-F1ZRL-432.6000", "band": "UHF", "call": "F1ZRL", "name": "LA-NEUVILLE-GARNIER", "dept": "60", "lat": 49.32717, "lon": 2.061285, "tx": "432.6000", "rx": "144.7250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19AH78IM", "alt": 230, "range": 35, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F1PRY"}, {"id": "UHF-F1ZRM-432.6000", "band": "UHF", "call": "F1ZRM", "name": "MARGNY-LES-COMP.", "dept": "60", "lat": 49.435503, "lon": 2.803993, "tx": "432.6000", "rx": "144.6750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19JK64LM", "alt": 95, "range": 35, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F1PRY"}, {"id": "UHF-F1ZRN-432.6000", "band": "UHF", "call": "F1ZRN", "name": "CREIL", "dept": "60", "lat": 49.252691, "lon": 2.467535, "tx": "432.6000", "rx": "144.5500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19FG60CP", "alt": 77, "range": 35, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F1PRY"}, {"id": "UHF-F1ZZW-439.9250", "band": "UHF", "call": "F1ZZW", "name": "MOULIN-SOUS-TOUVENT", "dept": "60", "lat": 49.490538, "lon": 3.048437, "tx": "439.9250", "rx": "430.5250", "shift": "-9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19ML57TR", "alt": 148, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4FLH"}, {"id": "UHF-F1ZHC-432.4000", "band": "UHF", "call": "F1ZHC", "name": "ROCLINCOURT", "dept": "62", "lat": 50.321788, "lon": 2.802257, "tx": "432.4000", "rx": "145.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JO10JH67GF", "alt": 101, "range": 35, "status": "Actif", "power": "27 W", "antenna": "—", "resp": "F1FFR"}, {"id": "UHF-F1ZJB-432.4000", "band": "UHF", "call": "F1ZJB", "name": "SENINGHEM", "dept": "62", "lat": 50.709288, "lon": 2.044271, "tx": "432.4000", "rx": "145.4500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JO10AR50HF", "alt": 191, "range": 35, "status": "Actif", "power": "27 W", "antenna": "—", "resp": "F1FFR"}, {"id": "UHF-F1ZVV-439.9250", "band": "UHF", "call": "F1ZVV", "name": "ST-MARTIN-BOULOGNE", "dept": "62", "lat": 50.718316, "lon": 1.650521, "tx": "439.9250", "rx": "145.0625", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "3.0 Hz", "loc": "JO00TR82BJ", "alt": 181, "range": 35, "status": "Actif", "power": "5 W", "antenna": "—", "resp": "F4HJG"}, {"id": "UHF-F1ZUI-439.5750", "band": "UHF", "call": "F1ZUI", "name": "IROULEGUY", "dept": "64", "lat": 43.199392, "lon": -1.290799, "tx": "439.5750", "rx": "431.9750", "shift": "-7,600 MHz", "mode": "FM (analogique)", "ctcss": "5.4 Hz", "loc": "IN93IE57CU", "alt": 810, "range": 65, "status": "Actif", "power": "110 W", "antenna": "—", "resp": "F4IAS"}, {"id": "UHF-F5ZSD-432.5500", "band": "UHF", "call": "F5ZSD", "name": "HASPARREN", "dept": "64", "lat": 43.348003, "lon": -1.333854, "tx": "432.5500", "rx": "145.2125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN93HI93WM", "alt": 581, "range": 52, "status": "Actif", "power": "50 W", "antenna": "—", "resp": "F5MRI"}, {"id": "UHF-F5ZUW-431.9250", "band": "UHF", "call": "F5ZUW", "name": "ARETTE-LA-PIERRE-SAINT-MARTIN", "dept": "64", "lat": 42.978212, "lon": -0.754688, "tx": "431.9250", "rx": "430.3250", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN92OX94KS", "alt": 1687, "range": 92, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F5FGP"}, {"id": "UHF-F5ZTU-431.7250", "band": "UHF", "call": "F5ZTU", "name": "LOURDES", "dept": "65", "lat": 43.079427, "lon": -0.031076, "tx": "431.7250", "rx": "145.2375", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN93XB69GB", "alt": 937, "range": 78, "status": "Actif", "power": "30 W", "antenna": "—", "resp": "F4GUE"}, {"id": "UHF-F5ZTU-431.7250", "band": "UHF", "call": "F5ZTU", "name": "LOURDES", "dept": "65", "lat": 43.079427, "lon": -0.031076, "tx": "431.7250", "rx": "430.1250", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN93XB69GB", "alt": 937, "range": 78, "status": "Actif", "power": "30 W", "antenna": "—", "resp": "F4GUE"}, {"id": "UHF-F1ZBP-432.5625", "band": "UHF", "call": "F1ZBP", "name": "ST-LAURENT-DE-CERD.", "dept": "66", "lat": 42.38776, "lon": 2.560937, "tx": "432.5625", "rx": "145.4625", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN12GJ73HB", "alt": 770, "range": 65, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F1UCG"}, {"id": "UHF-F1ZBQ-432.5625", "band": "UHF", "call": "F1ZBQ", "name": "TAUTAVEL", "dept": "66", "lat": 42.813628, "lon": 2.74566, "tx": "432.5625", "rx": "145.4625", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN12IT95LG", "alt": 107, "range": 35, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F1UCG"}, {"id": "UHF-F1ZCN-430.0500", "band": "UHF", "call": "F1ZCN", "name": "CERET", "dept": "66", "lat": 42.447135, "lon": 2.755729, "tx": "430.0500", "rx": "431.6500", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "1 750.0 Hz", "loc": "JN12JK07QH", "alt": 1093, "range": 78, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F5HBI"}, {"id": "UHF-F1ZUA-430.3500", "band": "UHF", "call": "F1ZUA", "name": "ST-PIERRE-DELS-FORC.", "dept": "66", "lat": 42.467448, "lon": 2.11441, "tx": "430.3500", "rx": "439.7500", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN12BL32RE", "alt": 2156, "range": 110, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1UCG"}, {"id": "UHF-F1ZXF-430.3500", "band": "UHF", "call": "F1ZXF", "name": "CERET", "dept": "66", "lat": 42.447135, "lon": 2.755729, "tx": "430.3500", "rx": "145.4500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN12JK07QH", "alt": 1083, "range": 78, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F1UCG"}, {"id": "UHF-F1ZXG-432.5625", "band": "UHF", "call": "F1ZXG", "name": "PORT-VENDRES", "dept": "66", "lat": 42.49349, "lon": 3.096007, "tx": "432.5625", "rx": "145.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN12NL18MK", "alt": 233, "range": 35, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F1UCG"}, {"id": "UHF-F1ZXH-430.3500", "band": "UHF", "call": "F1ZXH", "name": "ST LEOCADIE", "dept": "66", "lat": 42.429427, "lon": 2.024132, "tx": "430.3500", "rx": "145.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN12AK23VB", "alt": 1517, "range": 92, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1UCG"}, {"id": "UHF-F1ZUV-439.7500", "band": "UHF", "call": "F1ZUV", "name": "STRASBOURG", "dept": "67", "lat": 48.583941, "lon": 7.743924, "tx": "439.7500", "rx": "144.7500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN38UO90GD", "alt": 147, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1GWO"}, {"id": "UHF-F5ZAW-433.4250", "band": "UHF", "call": "F5ZAW", "name": "BELLEFOSSE", "dept": "67", "lat": 48.392969, "lon": 7.269618, "tx": "433.4250", "rx": "145.2125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN38PJ24IH", "alt": 1100, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6BUF"}, {"id": "UHF-F5ZEW-433.4750", "band": "UHF", "call": "F5ZEW", "name": "BELLEFOSSE", "dept": "67", "lat": 48.392969, "lon": 7.269618, "tx": "433.4750", "rx": "431.8750", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN38PJ24IH", "alt": 1100, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6CMB"}, {"id": "UHF-F5ZUK-432.8375", "band": "UHF", "call": "F5ZUK", "name": "NIEDERBRONN-LES-B.", "dept": "67", "lat": 48.978733, "lon": 7.615104, "tx": "432.8375", "rx": "431.2375", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN38TX34TV", "alt": 575, "range": 52, "status": "Actif", "power": "5 W", "antenna": "—", "resp": "F5RCT"}, {"id": "UHF-F1ZDA-430.0750", "band": "UHF", "call": "F1ZDA", "name": "SONDERNACH", "dept": "68", "lat": 47.980816, "lon": 7.126215, "tx": "430.0750", "rx": "431.6750", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN37NX55DJ", "alt": 1267, "range": 92, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4MCT"}, {"id": "UHF-F6ZEO-430.9500", "band": "UHF", "call": "F6ZEO", "name": "MULHOUSE", "dept": "68", "lat": 47.757726, "lon": 7.322396, "tx": "430.9500", "rx": "430.9500", "shift": "Simplex", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN37PS81QU", "alt": 239, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4JZF"}, {"id": "UHF-F1ZFF-431.8750", "band": "UHF", "call": "F1ZFF", "name": "ST-ROMAIN-EN-GAL", "dept": "69", "lat": 45.532552, "lon": 4.808507, "tx": "431.8750", "rx": "430.2750", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN25JM77AT", "alt": 475, "range": 52, "status": "Actif", "power": "15 W", "antenna": "—", "resp": "F1IMO"}, {"id": "UHF-F5ZFE-433.2000", "band": "UHF", "call": "F5ZFE", "name": "BARON", "dept": "71", "lat": 46.501823, "lon": 4.287674, "tx": "433.2000", "rx": "431.6000", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN26DM40MK", "alt": 435, "range": 52, "status": "Actif", "power": "9 W", "antenna": "—", "resp": "F5RRB"}, {"id": "UHF-F5ZMS-431.2375", "band": "UHF", "call": "F5ZMS", "name": "SAINTE-FOY", "dept": "71", "lat": 46.268142, "lon": 4.150174, "tx": "431.2375", "rx": "145.2375", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN26BG84AI", "alt": 548, "range": 52, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F5LHW"}, {"id": "UHF-F5ZTJ-432.9250", "band": "UHF", "call": "F5ZTJ", "name": "BARON", "dept": "71", "lat": 46.501823, "lon": 4.287674, "tx": "432.9250", "rx": "431.3250", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN26DM40MK", "alt": 435, "range": 52, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F5RRB"}, {"id": "UHF-F1ZHE-432.5125", "band": "UHF", "call": "F1ZHE", "name": "MONTVALEZAN", "dept": "73", "lat": 45.631337, "lon": 6.847743, "tx": "432.5125", "rx": "145.2625", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "4.4 Hz", "loc": "JN35KP11RM", "alt": 1866, "range": 110, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F4CZX"}, {"id": "UHF-F1ZHG-432.5125", "band": "UHF", "call": "F1ZHG", "name": "ALBERTVILLE", "dept": "73", "lat": 45.677865, "lon": 6.427604, "tx": "432.5125", "rx": "145.2875", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "4.4 Hz", "loc": "JN35FQ12HQ", "alt": 1128, "range": 78, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F4CZX"}, {"id": "UHF-F5ZGT-432.5125", "band": "UHF", "call": "F5ZGT", "name": "ST-MARTIN-DE-BELLEV.", "dept": "73", "lat": 45.263976, "lon": 6.559896, "tx": "432.5125", "rx": "145.4500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "4.4 Hz", "loc": "JN35GG73EI", "alt": 3163, "range": 110, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F2JD"}, {"id": "UHF-F5ZLV-432.6500", "band": "UHF", "call": "F5ZLV", "name": "VIUZ-LA-CHIESAZ", "dept": "74", "lat": 45.772656, "lon": 6.090451, "tx": "432.6500", "rx": "145.4125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN35BS05UK", "alt": 1590, "range": 92, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5IDF"}, {"id": "UHF-F1ZFR-432.5875", "band": "UHF", "call": "F1ZFR", "name": "FECAMP", "dept": "76", "lat": 49.748351, "lon": 0.390799, "tx": "432.5875", "rx": "145.5875", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN09ER69VO", "alt": 96, "range": 35, "status": "Actif", "power": "20 W", "antenna": "—", "resp": "F4GGF"}, {"id": "UHF-F1ZUO-430.1125", "band": "UHF", "call": "F1ZUO", "name": "LE HAVRE", "dept": "76", "lat": 49.507378, "lon": 0.169271, "tx": "430.1125", "rx": "439.5125", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN09CM01HS", "alt": 90, "range": 35, "status": "Actif", "power": "25 W", "antenna": "—", "resp": "F1PVU"}, {"id": "UHF-F5ZWT-430.2250", "band": "UHF", "call": "F5ZWT", "name": "ETRETAT", "dept": "76", "lat": 49.70842, "lon": 0.203993, "tx": "430.2250", "rx": "430.2250", "shift": "Simplex", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN09CR40LA", "alt": 9, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6CYK"}, {"id": "UHF-F1ZDL-430.0750", "band": "UHF", "call": "F1ZDL", "name": "SAINT-MARD", "dept": "77", "lat": 49.038628, "lon": 2.692535, "tx": "430.0750", "rx": "439.4750", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN19IA39CG", "alt": 115, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5CAR"}, {"id": "UHF-F5ZMR-431.5250", "band": "UHF", "call": "F5ZMR", "name": "PROVINS", "dept": "77", "lat": 48.546788, "lon": 3.299132, "tx": "431.5250", "rx": "439.1250", "shift": "7,600 MHz", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN18PN51VF", "alt": 136, "range": 35, "status": "Actif", "power": "45 W", "antenna": "—", "resp": "F4AJQ"}, {"id": "UHF-F5ZBK-430.1750", "band": "UHF", "call": "F5ZBK", "name": "TRIEL-SUR-SEINE", "dept": "78", "lat": 49.002691, "lon": 1.99184, "tx": "430.1750", "rx": "431.7750", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN09XA90AP", "alt": 177, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6GNJ"}, {"id": "UHF-F5ZPX-431.8250", "band": "UHF", "call": "F5ZPX", "name": "MAUREPAS", "dept": "78", "lat": 48.762413, "lon": 1.94566, "tx": "431.8250", "rx": "430.2250", "shift": "-1,600 MHz", "mode": "FM (analogique)", "ctcss": "3.0 Hz", "loc": "JN08XS32LX", "alt": 173, "range": 35, "status": "Actif", "power": "12 W", "antenna": "—", "resp": "F4AID"}, {"id": "UHF-F5ZSL-431.2250", "band": "UHF", "call": "F5ZSL", "name": "LE MESNIL-LE-ROI", "dept": "78", "lat": 48.940538, "lon": 2.121354, "tx": "431.2250", "rx": "1299.5000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN18BW45NR", "alt": 60, "range": 35, "status": "Actif", "power": "30 W", "antenna": "—", "resp": "F6JIG"}, {"id": "UHF-F5ZCB-433.5000", "band": "UHF", "call": "F5ZCB", "name": "SOUVIGNE", "dept": "79", "lat": 46.37283, "lon": -0.18559, "tx": "433.5000", "rx": "145.2500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN96VI79RL", "alt": 140, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6BKC"}, {"id": "UHF-F1ZCS-430.3250", "band": "UHF", "call": "F1ZCS", "name": "LEALVILLERS", "dept": "80", "lat": 50.059983, "lon": 2.511979, "tx": "430.3250", "rx": "431.9250", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JO10GB14KJ", "alt": 155, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5BPO"}, {"id": "UHF-F5ZTP-430.2000", "band": "UHF", "call": "F5ZTP", "name": "BUIGNY ST MACLOU", "dept": "80", "lat": 50.13967, "lon": 1.825868, "tx": "430.2000", "rx": "431.8000", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JO00VD93CM", "alt": 61, "range": 35, "status": "Actif", "power": "18 W", "antenna": "—", "resp": "F6BGR"}, {"id": "UHF-F5ZWL-434.2125", "band": "UHF", "call": "F5ZWL", "name": "FORT-MAHON-PLAGE", "dept": "80", "lat": 50.34349, "lon": 1.574479, "tx": "434.2125", "rx": "145.4875", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JO00SI82WK", "alt": 12, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6HDX"}, {"id": "UHF-F5ZMZ-430.1000", "band": "UHF", "call": "F5ZMZ", "name": "ST-AMANS-SOULT", "dept": "81", "lat": 43.46033, "lon": 2.454687, "tx": "430.1000", "rx": "431.7000", "shift": "1,600 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN13FL40NL", "alt": 960, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5ETM"}, {"id": "UHF-F1ZHR-430.3625", "band": "UHF", "call": "F1ZHR", "name": "LA MOLE", "dept": "83", "lat": 43.188802, "lon": 6.500174, "tx": "430.3625", "rx": "439.7625", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN33GE05AH", "alt": 527, "range": 52, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F1VJT"}, {"id": "UHF-F1ZLY-430.3875", "band": "UHF", "call": "F1ZLY", "name": "LA ROQUEBRUSSANNE", "dept": "83", "lat": 43.367969, "lon": 5.99184, "tx": "430.3875", "rx": "439.7875", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN23XI98AH", "alt": 830, "range": 65, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F1VJT"}, {"id": "UHF-F1ZQE-430.3375", "band": "UHF", "call": "F1ZQE", "name": "FREJUS", "dept": "83", "lat": 43.50217, "lon": 6.821701, "tx": "430.3375", "rx": "439.7375", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN33JM80OM", "alt": 600, "range": 65, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F1VJT"}, {"id": "UHF-F1ZTB-439.7875", "band": "UHF", "call": "F1ZTB", "name": "LE PRADET", "dept": "83", "lat": 43.084983, "lon": 6.043576, "tx": "439.7875", "rx": "430.3875", "shift": "-9,400 MHz", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN33AC50FJ", "alt": 223, "range": 35, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F4SRZ"}, {"id": "UHF-F5ZFZ-430.3250", "band": "UHF", "call": "F5ZFZ", "name": "TOULON", "dept": "83", "lat": 43.151997, "lon": 5.943576, "tx": "430.3250", "rx": "439.7250", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "4.4 Hz", "loc": "JN23XD36FL", "alt": 541, "range": 52, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6GKF"}, {"id": "UHF-F5ZJD-432.5250", "band": "UHF", "call": "F5ZJD", "name": "LE PRADET", "dept": "83", "lat": 43.084983, "lon": 6.043576, "tx": "432.5250", "rx": "145.4500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN33AC50FJ", "alt": 223, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6OBD"}, {"id": "UHF-F5ZPM-430.4000", "band": "UHF", "call": "F5ZPM", "name": "TOURVES", "dept": "83", "lat": 43.419705, "lon": 5.920312, "tx": "430.4000", "rx": "430.4000", "shift": "Simplex", "mode": "FM (analogique)", "ctcss": "0.0 Hz", "loc": "JN23XK00KR", "alt": 330, "range": 44, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5DBT"}, {"id": "UHF-F5ZXG-432.5250", "band": "UHF", "call": "F5ZXG", "name": "PONTEVES", "dept": "83", "lat": 43.536892, "lon": 6.077604, "tx": "432.5250", "rx": "145.2250", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN33AM98HU", "alt": 813, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6OBD"}, {"id": "UHF-F5ZYJ-432.4750", "band": "UHF", "call": "F5ZYJ", "name": "LA SAINTE BAUME", "dept": "83", "lat": 43.316927, "lon": 5.71684, "tx": "432.4750", "rx": "145.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN23UH66AB", "alt": 1028, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F5MDO"}, {"id": "UHF-F1ZAS-439.6500", "band": "UHF", "call": "F1ZAS", "name": "ST-SATURNIN-LES-AV.", "dept": "84", "lat": 43.959288, "lon": 4.919965, "tx": "439.6500", "rx": "430.2500", "shift": "-9,400 MHz", "mode": "FM (analogique)", "ctcss": "8.8 Hz", "loc": "JN23LX00JF", "alt": 110, "range": 35, "status": "Actif", "power": "100 W", "antenna": "—", "resp": "F1VN"}, {"id": "UHF-F1ZGW-431.4750", "band": "UHF", "call": "F1ZGW", "name": "BEDOIN", "dept": "84", "lat": 44.173872, "lon": 5.277604, "tx": "431.4750", "rx": "145.4500", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN24PE31HR", "alt": 1905, "range": 110, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1TH"}, {"id": "UHF-F1ZGX-433.4750", "band": "UHF", "call": "F1ZGX", "name": "AURIBEAU", "dept": "84", "lat": 43.815365, "lon": 5.467187, "tx": "433.4750", "rx": "144.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN23RT65BQ", "alt": 1125, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1TH"}, {"id": "UHF-F1ZMI-432.5250", "band": "UHF", "call": "F1ZMI", "name": "CASTELLET", "dept": "84", "lat": 43.815365, "lon": 5.467187, "tx": "432.5250", "rx": "144.7000", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN23RT65BQ", "alt": 1125, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1TH"}, {"id": "UHF-F1ZVO-430.4625", "band": "UHF", "call": "F1ZVO", "name": "BEDOIN", "dept": "84", "lat": 44.174566, "lon": 5.278993, "tx": "430.4625", "rx": "439.8625", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "8.8 Hz", "loc": "JN24PE31LV", "alt": 1905, "range": 110, "status": "Actif", "power": "—", "antenna": "—", "resp": "F4JCD"}, {"id": "UHF-F5ZWP-439.6125", "band": "UHF", "call": "F5ZWP", "name": "LA ROCHE-SUR-YON", "dept": "85", "lat": 46.667622, "lon": -1.427257, "tx": "439.6125", "rx": "145.4750", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN96GQ80RF", "alt": 66, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F8AJD"}, {"id": "UHF-F5ZWQ-430.2125", "band": "UHF", "call": "F5ZWQ", "name": "POUZAUGES", "dept": "85", "lat": 46.792101, "lon": -0.847743, "tx": "430.2125", "rx": "145.2125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "IN96NT80GC", "alt": 259, "range": 44, "status": "Actif", "power": "—", "antenna": "—", "resp": "F8AJD"}, {"id": "UHF-F6ZAI-430.1125", "band": "UHF", "call": "F6ZAI", "name": "SAINT-CHRISTOPHE-DU-LIGNERON", "dept": "85", "lat": 46.819531, "lon": -1.734896, "tx": "430.1125", "rx": "439.5125", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "3.5 Hz", "loc": "IN96DT16TQ", "alt": 147, "range": 35, "status": "Actif", "power": "35 W", "antenna": "—", "resp": "F4JFU"}, {"id": "UHF-F1ZBW-439.9500", "band": "UHF", "call": "F1ZBW", "name": "VERNEUIL-SUR-VIENNE", "dept": "87", "lat": 45.839323, "lon": 1.174826, "tx": "439.9500", "rx": "430.5500", "shift": "-9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN05OU01XK", "alt": 338, "range": 44, "status": "Actif", "power": "10 W", "antenna": "—", "resp": "F1UJT"}, {"id": "UHF-F1ZMA-430.4750", "band": "UHF", "call": "F1ZMA", "name": "PEYRAT-LE-CHATEAU", "dept": "87", "lat": 45.783594, "lon": 1.81059, "tx": "430.4750", "rx": "439.8750", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "8.5 Hz", "loc": "JN05VS78GB", "alt": 761, "range": 65, "status": "Actif", "power": "8 W", "antenna": "—", "resp": "F4HOK"}, {"id": "UHF-F5ZOD-431.3500", "band": "UHF", "call": "F5ZOD", "name": "ST-LEGER-LA-MONT.", "dept": "87", "lat": 46.011545, "lon": 1.443229, "tx": "431.3500", "rx": "145.2125", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN06RA32ES", "alt": 702, "range": 65, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6AHP"}, {"id": "UHF-F6ZCC-430.2000", "band": "UHF", "call": "F6ZCC", "name": "VERNEUIL-SUR-VIENNE", "dept": "87", "lat": 45.83724, "lon": 1.172049, "tx": "430.2000", "rx": "439.6000", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN05OU00PW", "alt": 319, "range": 44, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1UJT"}, {"id": "UHF-F5ZYS-439.7750", "band": "UHF", "call": "F5ZYS", "name": "DOGNEVILLE", "dept": "88", "lat": 48.230642, "lon": 6.465451, "tx": "439.7750", "rx": "430.3750", "shift": "-9,400 MHz", "mode": "FM (analogique)", "ctcss": "8.8 Hz", "loc": "JN38FF55UI", "alt": 373, "range": 52, "status": "Actif", "power": "14 W", "antenna": "—", "resp": "F8DSN"}, {"id": "UHF-F5ZFQ-430.1250", "band": "UHF", "call": "F5ZFQ", "name": "BELFORT", "dept": "90", "lat": 47.819878, "lon": 6.841146, "tx": "430.1250", "rx": "145.2625", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN37KT06WS", "alt": 1172, "range": 78, "status": "Actif", "power": "—", "antenna": "—", "resp": "F6IOH"}, {"id": "UHF-F1ZPQ-430.2375", "band": "UHF", "call": "F1ZPQ", "name": "PUTEAUX", "dept": "92", "lat": 48.892969, "lon": 2.236285, "tx": "430.2375", "rx": "439.6375", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN18CV84IH", "alt": 79, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1SHS"}, {"id": "UHF-F1ZRD-430.4750", "band": "UHF", "call": "F1ZRD", "name": "CHATENAY-MALABRY", "dept": "92", "lat": 48.776128, "lon": 2.278299, "tx": "430.4750", "rx": "439.8750", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "Aucune", "loc": "JN18DS36JG", "alt": 93, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1IUQ"}, {"id": "UHF-F1ZNK-430.2250", "band": "UHF", "call": "F1ZNK", "name": "NOISY-LE-GRAND", "dept": "93", "lat": 48.838281, "lon": 2.582813, "tx": "430.2250", "rx": "439.6250", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "7.0 Hz", "loc": "JN18GU91WE", "alt": 98, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1SHS"}, {"id": "UHF-F1ZUS-430.1000", "band": "UHF", "call": "F1ZUS", "name": "LES LILAS", "dept": "93", "lat": 48.886024, "lon": 2.426215, "tx": "430.1000", "rx": "145.3625", "shift": "Cross-band", "mode": "FM (analogique)", "ctcss": "0.9 Hz", "loc": "JN18FV12DP", "alt": 123, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1TDI"}, {"id": "UHF-F1ZUS-430.1000", "band": "UHF", "call": "F1ZUS", "name": "LES LILAS", "dept": "93", "lat": 48.886024, "lon": 2.426215, "tx": "430.1000", "rx": "439.5000", "shift": "9,400 MHz", "mode": "FM (analogique)", "ctcss": "3.0 Hz", "loc": "JN18FV12DP", "alt": 123, "range": 35, "status": "Actif", "power": "—", "antenna": "—", "resp": "F1TDI"}];
+
+function approxRangePolygon(r) {
+  const pts = [];
+  const azCount = 48;
+  const maxR = r.range;
+  for (let i = 0; i < azCount; i++) {
+    const deg = (i * 360) / azCount;
+    const rad = (deg * Math.PI) / 180;
+    const ripple = 0.88 + 0.12 * Math.sin(rad * 3 + r.lat) * Math.cos(rad * 2 + r.lon);
+    const dist = maxR * ripple;
+    const dLat = (dist / 111.32) * Math.cos(rad);
+    const dLon = (dist / (111.32 * Math.cos((r.lat * Math.PI) / 180))) * Math.sin(rad);
+    pts.push([r.lat + dLat, r.lon + dLon]);
+  }
+  return pts;
+}
+
+const POLYGONS = new Map();
+function getPolygon(r) {
+  if (!POLYGONS.has(r.id)) POLYGONS.set(r.id, approxRangePolygon(r));
+  return POLYGONS.get(r.id);
+}
+
+// État centré sur la France
+let centerLat = 46.603354;
+let centerLon = 1.888334;
+let zoom = 6;
+let showVHF = true;
+let showUHF = true;
+let searchQuery = "";
+let selectedId = null;
+const activeZones = new Set();
+let showAllZones = false;
+let basemap = "opentopo";
+let userPos = null;
+
+const BASEMAPS = {
+  opentopo: {
+    url: (z, x, y) => `https://${["a","b","c"][(x+y)%3]}.tile.opentopomap.org/${z}/${x}/${y}.png`,
+    attr: "© OpenTopoMap (CC-BY-SA) • © OpenStreetMap contributors"
+  },
+  osm: {
+    url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
+    attr: "© OpenStreetMap contributors"
+  },
+  carto: {
+    url: (z, x, y) => `https://${["a","b","c","d"][(x+y)%4]}.basemaps.cartocdn.com/light_all/${z}/${x}/${y}.png`,
+    attr: "© CARTO • © OpenStreetMap contributors"
+  },
+  plain: { url: null, attr: "Fond uni clair" }
+};
+
+const viewport = document.getElementById("viewport");
+const tileLayer = document.getElementById("tile-layer");
+const overlaySvg = document.getElementById("overlay-svg");
+const markerLayer = document.getElementById("marker-layer");
+const zoomSlider = document.getElementById("zoom-slider");
+
+function project(lat, lon, z = zoom) {
+  const scale = 256 * Math.pow(2, z);
+  const x = ((lon + 180) / 360) * scale;
+  const sinLat = Math.sin((lat * Math.PI) / 180);
+  const y = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
+  return { x, y };
+}
+function unproject(x, y, z = zoom) {
+  const scale = 256 * Math.pow(2, z);
+  const lon = (x / scale) * 360 - 180;
+  const n = Math.PI - (2 * Math.PI * y) / scale;
+  const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+  return { lat, lon };
+}
+
+function getFiltered() {
+  const q = searchQuery.trim().toLowerCase();
+  return REPEATERS.filter(r => {
+    if (r.band === "VHF" && !showVHF) return false;
+    if (r.band === "UHF" && !showUHF) return false;
+    if (!q) return true;
+    return r.call.toLowerCase().includes(q) || r.name.toLowerCase().includes(q) || r.dept.toLowerCase().includes(q) || r.tx.includes(q) || r.rx.includes(q);
+  });
+}
+
+function render() {
+  const w = viewport.clientWidth;
+  const h = viewport.clientHeight;
+  const c = project(centerLat, centerLon, zoom);
+  const topLeftX = c.x - w / 2;
+  const topLeftY = c.y - h / 2;
+
+  tileLayer.innerHTML = "";
+  const bm = BASEMAPS[basemap];
+  document.getElementById("attribution").textContent = bm.attr;
+  if (bm.url) {
+    const zInt = Math.round(zoom);
+    const scaleDiff = Math.pow(2, zoom - zInt);
+    const tileSize = 256 * scaleDiff;
+    const maxTile = Math.pow(2, zInt);
+    const cInt = project(centerLat, centerLon, zInt);
+    const tlX = cInt.x * scaleDiff - w / 2;
+    const tlY = cInt.y * scaleDiff - h / 2;
+    const startX = Math.floor(tlX / tileSize);
+    const endX = Math.floor((tlX + w) / tileSize);
+    const startY = Math.floor(tlY / tileSize);
+    const endY = Math.floor((tlY + h) / tileSize);
+
+    for (let tx = startX; tx <= endX; tx++) {
+      for (let ty = startY; ty <= endY; ty++) {
+        if (ty < 0 || ty >= maxTile) continue;
+        const wrappedX = ((tx % maxTile) + maxTile) % maxTile;
+        const img = document.createElement("img");
+        img.className = "tile";
+        img.src = bm.url(zInt, wrappedX, ty);
+        img.style.width = `${tileSize + 0.5}px`;
+        img.style.height = `${tileSize + 0.5}px`;
+        img.style.left = `${tx * tileSize - tlX}px`;
+        img.style.top = `${ty * tileSize - tlY}px`;
+        img.referrerPolicy = "no-referrer-when-downgrade";
+        tileLayer.appendChild(img);
+      }
+    }
+  }
+
+  const list = getFiltered();
+  const vCount = list.filter(r => r.band === "VHF").length;
+  const uCount = list.filter(r => r.band === "UHF").length;
+  document.getElementById("count-label").textContent = `${list.length} relais (${vCount} VHF • ${uCount} UHF)`;
+
+  let svgHtml = "";
+  list.forEach(r => {
+    if (showAllZones || activeZones.has(r.id)) {
+      const poly = getPolygon(r);
+      const d = poly.map((p, idx) => {
+        const pt = project(p[0], p[1], zoom);
+        return `${idx === 0 ? "M" : "L"}${(pt.x - topLeftX).toFixed(1)},${(pt.y - topLeftY).toFixed(1)}`;
+      }).join(" ") + " Z";
+      const col = BAND_COLORS[r.band];
+      svgHtml += `<path d="${d}" fill="${col}" fill-opacity="0.12" stroke="${col}" stroke-width="1.3" stroke-opacity="0.65" />`;
+    }
+  });
+  overlaySvg.innerHTML = svgHtml;
+
+  markerLayer.innerHTML = "";
+  const showLabels = zoom >= 8.2;
+  // Regroupement par coordonnées exactes pour appliquer un léger éclatement en étoile
+  const coordGroups = new Map();
+  list.forEach(r => {
+    const key = `${r.lat.toFixed(5)},${r.lon.toFixed(5)}`;
+    if (!coordGroups.has(key)) coordGroups.set(key, []);
+    coordGroups.get(key).push(r);
+  });
+  const offsetMap = new Map();
+  coordGroups.forEach(group => {
+    if (group.length === 1) {
+      offsetMap.set(group[0].id, { dx: 0, dy: 0 });
+    } else {
+      const radiusPx = showLabels ? 16 : 9;
+      group.forEach((r, idx) => {
+        const angle = (2 * Math.PI * idx) / group.length - Math.PI / 2;
+        offsetMap.set(r.id, {
+          dx: Math.cos(angle) * radiusPx,
+          dy: Math.sin(angle) * radiusPx
+        });
+      });
+    }
+  });
+
+  list.forEach(r => {
+    const pt = project(r.lat, r.lon, zoom);
+    const off = offsetMap.get(r.id) || { dx: 0, dy: 0 };
+    const sx = pt.x - topLeftX + off.dx;
+    const sy = pt.y - topLeftY + off.dy;
+    if (sx < -40 || sx > w + 40 || sy < -40 || sy > h + 40) return;
+
+    const col = BAND_COLORS[r.band];
+    const el = document.createElement("div");
+    el.className = "marker " + (showLabels ? "labeled" : "small");
+    el.style.left = `${sx}px`;
+    el.style.top = `${sy}px`;
+    el.style.color = col;
+    el.style.zIndex = r.id === selectedId ? "55" : (r.band === "VHF" ? "15" : "10");
+    if (showLabels || r.id === selectedId) {
+      el.innerHTML = `<div class="marker-label">${r.call}</div><div class="marker-pin" style="background:${col}"></div>`;
+    } else {
+      el.innerHTML = `<div class="marker-pin" style="background:${col}"></div>`;
+    }
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openPopup(r.id);
+    });
+    markerLayer.appendChild(el);
+  });
+
+  if (userPos) {
+    const upt = project(userPos.lat, userPos.lon, zoom);
+    const ux = upt.x - topLeftX;
+    const uy = upt.y - topLeftY;
+    if (ux >= -40 && ux <= w + 40 && uy >= -40 && uy <= h + 40) {
+      const um = document.createElement("div");
+      um.className = "user-marker";
+      um.style.left = `${ux}px`;
+      um.style.top = `${uy}px`;
+      um.innerHTML = `<div class="user-pulse"></div><div class="user-dot" title="Ma position"></div>`;
+      markerLayer.appendChild(um);
+    }
+  }
+
+  zoomSlider.value = zoom;
+  renderDrawer(list);
+}
+
+function openPopup(id) {
+  const r = REPEATERS.find(x => x.id === id);
+  if (!r) return;
+  selectedId = id;
+  document.getElementById("p-call").textContent = r.call;
+  const badge = document.getElementById("p-badge");
+  badge.textContent = r.band;
+  badge.style.background = BAND_COLORS[r.band];
+  document.getElementById("p-loc").textContent = `${r.name} — Dép. ${r.dept}`;
+  document.getElementById("p-tx").textContent = `${r.tx} MHz`;
+  document.getElementById("p-rx").textContent = `${r.rx} MHz`;
+  document.getElementById("p-status").textContent = r.status;
+  document.getElementById("p-shift").textContent = r.shift;
+  document.getElementById("p-mode").textContent = r.mode;
+  document.getElementById("p-ctcss").textContent = r.ctcss;
+  document.getElementById("p-locator").textContent = r.loc;
+  document.getElementById("p-alt").textContent = `${r.alt} m • ~${r.range} km`;
+  document.getElementById("p-pwr").textContent = `${r.power} • ${r.resp}`;
+  const zBtn = document.getElementById("p-zone-btn");
+  const isOn = activeZones.has(r.id) || showAllZones;
+  zBtn.classList.toggle("active", isOn);
+  zBtn.textContent = isOn ? "Masquer la zone" : "Zone de diffusion";
+  document.getElementById("popup").classList.add("open");
+  render();
+}
+
+function renderDrawer(list) {
+  document.getElementById("drawer-count").textContent = list.length;
+  const dl = document.getElementById("drawer-list");
+  dl.innerHTML = "";
+  const cap = list.slice(0, 250);
+  cap.forEach(r => {
+    const item = document.createElement("div");
+    item.className = "drawer-item";
+    item.innerHTML = `<div class="drawer-item-top"><span style="color:${BAND_COLORS[r.band]}">${r.call} (${r.band})</span><span>${r.tx} MHz</span></div><div class="drawer-item-sub">${r.name} (${r.dept})</div>`;
+    item.addEventListener("click", () => {
+      centerLat = r.lat;
+      centerLon = r.lon;
+      zoom = Math.max(zoom, 9.5);
+      openPopup(r.id);
+    });
+    dl.appendChild(item);
+  });
+}
+
+function setZoom(newZoom, pivotX = viewport.clientWidth / 2, pivotY = viewport.clientHeight / 2) {
+  const clamped = Math.max(5, Math.min(14, newZoom));
+  if (clamped === zoom) return;
+  const cBefore = project(centerLat, centerLon, zoom);
+  const w = viewport.clientWidth;
+  const h = viewport.clientHeight;
+  const pivotGeo = unproject(cBefore.x - w / 2 + pivotX, cBefore.y - h / 2 + pivotY, zoom);
+  zoom = clamped;
+  const pivotAfter = project(pivotGeo.lat, pivotGeo.lon, zoom);
+  const next = unproject(pivotAfter.x - pivotX + w / 2, pivotAfter.y - pivotY + h / 2, zoom);
+  centerLat = next.lat;
+  centerLon = next.lon;
+  render();
+}
+
+let isDragging = false, lastX = 0, lastY = 0;
+viewport.addEventListener("mousedown", e => {
+  if (e.target.closest(".marker")) return;
+  isDragging = true; lastX = e.clientX; lastY = e.clientY;
+  viewport.classList.add("dragging");
+});
+window.addEventListener("mousemove", e => {
+  if (!isDragging) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  const c = project(centerLat, centerLon, zoom);
+  const next = unproject(c.x - dx, c.y - dy, zoom);
+  centerLat = next.lat; centerLon = next.lon;
+  render();
+});
+window.addEventListener("mouseup", () => { isDragging = false; viewport.classList.remove("dragging"); });
+viewport.addEventListener("wheel", e => {
+  e.preventDefault();
+  setZoom(zoom + (e.deltaY < 0 ? 0.5 : -0.5), e.clientX, e.clientY);
+}, { passive: false });
+viewport.addEventListener("dblclick", e => setZoom(zoom + 1, e.clientX, e.clientY));
+
+let touchMode = null, startDist = 0, startZoom = zoom, lastTouchX = 0, lastTouchY = 0;
+viewport.addEventListener("touchstart", e => {
+  if (e.touches.length === 1) {
+    touchMode = "pan"; lastTouchX = e.touches[0].clientX; lastTouchY = e.touches[0].clientY;
+  } else if (e.touches.length === 2) {
+    touchMode = "pinch";
+    startDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    startZoom = zoom;
+  }
+}, { passive: false });
+viewport.addEventListener("touchmove", e => {
+  e.preventDefault();
+  if (touchMode === "pan" && e.touches.length === 1) {
+    const dx = e.touches[0].clientX - lastTouchX, dy = e.touches[0].clientY - lastTouchY;
+    lastTouchX = e.touches[0].clientX; lastTouchY = e.touches[0].clientY;
+    const c = project(centerLat, centerLon, zoom);
+    const next = unproject(c.x - dx, c.y - dy, zoom);
+    centerLat = next.lat; centerLon = next.lon;
+    render();
+  } else if (touchMode === "pinch" && e.touches.length === 2) {
+    const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    if (startDist > 0) setZoom(startZoom + Math.log2(dist / startDist), midX, midY);
+  }
+}, { passive: false });
+viewport.addEventListener("touchend", e => {
+  if (e.touches.length === 0) touchMode = null;
+  else if (e.touches.length === 1) { touchMode = "pan"; lastTouchX = e.touches[0].clientX; lastTouchY = e.touches[0].clientY; }
+});
+
+document.getElementById("btn-vhf").addEventListener("click", e => {
+  showVHF = !showVHF;
+  e.currentTarget.classList.toggle("vhf-active", showVHF);
+  render();
+});
+document.getElementById("btn-uhf").addEventListener("click", e => {
+  showUHF = !showUHF;
+  e.currentTarget.classList.toggle("uhf-active", showUHF);
+  render();
+});
+document.getElementById("search-input").addEventListener("input", e => { searchQuery = e.target.value; render(); });
+document.getElementById("basemap-select").addEventListener("change", e => { basemap = e.target.value; render(); });
+document.getElementById("btn-zoom-in").addEventListener("click", () => setZoom(zoom + 0.7));
+document.getElementById("btn-zoom-out").addEventListener("click", () => setZoom(zoom - 0.7));
+zoomSlider.addEventListener("input", e => setZoom(parseFloat(e.target.value)));
+document.getElementById("btn-list").addEventListener("click", () => document.getElementById("drawer").classList.toggle("open"));
+document.getElementById("drawer-close").addEventListener("click", () => document.getElementById("drawer").classList.remove("open"));
+document.getElementById("p-close").addEventListener("click", () => document.getElementById("popup").classList.remove("open"));
+document.getElementById("btn-reset").addEventListener("click", () => { centerLat = 46.603354; centerLon = 1.888334; zoom = 6; render(); });
+document.getElementById("btn-all-zones").addEventListener("click", e => {
+  showAllZones = !showAllZones;
+  e.target.classList.toggle("active", showAllZones);
+  render();
+});
+document.getElementById("p-zone-btn").addEventListener("click", () => {
+  if (!selectedId) return;
+  if (showAllZones) { showAllZones = false; document.getElementById("btn-all-zones").classList.remove("active"); }
+  if (activeZones.has(selectedId)) activeZones.delete(selectedId);
+  else activeZones.add(selectedId);
+  openPopup(selectedId);
+});
+document.getElementById("p-center-btn").addEventListener("click", () => {
+  const r = REPEATERS.find(x => x.id === selectedId);
+  if (r) { centerLat = r.lat; centerLon = r.lon; zoom = Math.max(zoom, 10); render(); }
+});
+
+document.getElementById("btn-locate").addEventListener("click", (e) => {
+  const btn = e.currentTarget;
+  if (!navigator.geolocation) {
+    alert("La géolocalisation n'est pas prise en charge par ce navigateur.");
+    return;
+  }
+  btn.classList.add("active");
+  btn.title = "Recherche de votre position…";
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      userPos = { lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy };
+      centerLat = userPos.lat;
+      centerLon = userPos.lon;
+      zoom = Math.max(zoom, 10);
+      btn.title = `Position trouvée (±${Math.round(userPos.acc)} m)`;
+      render();
+    },
+    (err) => {
+      btn.classList.remove("active");
+      btn.title = "Me géolocaliser";
+      alert("Impossible d'obtenir votre position : " + (err.message || "autorisation refusée"));
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+  );
+});
+
+window.addEventListener("resize", render);
+render();
+</script>
+</body>
+</html>
